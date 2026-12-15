@@ -20,8 +20,7 @@ import { localize } from '@deriv-com/translations';
 import Audio from '../components/audio';
 import BlocklyLoading from '../components/blockly-loading';
 import BotStopped from '../components/bot-stopped';
-import BotBuilder from '../pages/bot-builder';
-import Main from '../pages/main';
+import ViitraderWorkspace from '../viitrader/ViitraderWorkspace';
 import './app.scss';
 import '../components/bot-notification/bot-notification.scss';
 
@@ -193,10 +192,9 @@ const AppContent = observer(() => {
                 <AuthLoadingWrapper>
                     <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
                         <BlocklyLoading />
-                        <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
+                        <div className='bot-dashboard bot vt-app-root' data-testid='dt_bot_dashboard'>
                             <Audio />
-                            <Main />
-                            <BotBuilder />
+                            <ViitraderWorkspace />
                             <BotStopped />
                             <TransactionDetailsModal />
                             <ToastContainer limit={3} draggable={false} />
