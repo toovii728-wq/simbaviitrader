@@ -74,7 +74,7 @@ export class DerivLiveClient {
                 check();
             });
         }
-        if (!/^\d+$/.test(this.appId)) return Promise.reject(new Error('Enter a valid numeric Deriv App ID.'));
+        if (!/^\d+$/.test(this.appId)) return Promise.reject(new Error('The Deriv App ID is not configured for this deployment.'));
 
         this.callbacks.onStatus('connecting');
         return new Promise((resolve, reject) => {

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@/hooks/useStore';
-import Main from '@/pages/main';
 import BotBuilder from '@/pages/bot-builder';
 import { DERIV_MARKETS, DerivLiveClient, TickSnapshot } from './deriv-live-client';
 import { getSbotStrategy, getVbotStrategy, Strategy, TradeSide } from './strategies';
@@ -27,7 +26,7 @@ const TABS: WorkspaceTab[] = [
     'Freebot',
     'AI Scanner',
 ];
-const APP_ID_DEFAULT = process.env.NEXT_PUBLIC_DERIV_APP_ID ?? '';
+const DERIV_APP_ID = process.env.NEXT_PUBLIC_DERIV_APP_ID ?? '';
 
 const parseNumber = (value: string, fallback: number) => {
     const number = Number(value);
@@ -76,7 +75,6 @@ const formatTime = () => new Date().toLocaleTimeString();
 const ViitraderWorkspace = () => {
     const [entered, setEntered] = useState(false);
     const [activeTab, setActiveTab] = useState<WorkspaceTab>('Dashboard');
-    const [appId, setAppId] = useState(() => localStorage.getItem('viitrader_app_id') || APP_ID_DEFAULT);
     const [token, setToken] = useState(() => sessionStorage.getItem('viitrader_api_token') || '');
     const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected' | 'error'>('disconnected');
     const [connectionMessage, setConnectionMessage] = useState('');
@@ -126,7 +124,7 @@ const ViitraderWorkspace = () => {
         clientRef.current?.disconnect();
         setAuthorized(false);
         setMarkets({});
-        const client = new DerivLiveClient(appId.trim(), {
+        const client = new DerivLiveClient(DERIV_APP_ID, {
             onStatus: (status, detail) => {
                 setConnection(status);
                 setConnectionMessage(detail ?? '');
@@ -182,12 +180,12 @@ const ViitraderWorkspace = () => {
             setConnectionMessage(message);
             addLog('error', message);
         }
-    }, [addLog, appId]);
+    }, [addLog]);
 
     useEffect(() => {
-        if (appId.trim()) void connect();
+        void connect();
         return () => clientRef.current?.disconnect();
-    }, [appId, connect]);
+    }, [connect]);
 
     useEffect(() => {
         document.body.classList.add('viitrader-mode');
@@ -565,7 +563,7 @@ const ViitraderWorkspace = () => {
             case 'Bulk Trade':
                 return <section className='vt-card vt-work-card'><span className='vt-eyebrow'>LIVE ORDER ENTRY</span><h2>Bulk Trade</h2><p>Submit one live digit contract per listed market. Each order uses your current stake and authorized Deriv account.</p><label className='vt-field'>Markets, separated by commas<input value={bulkMarkets} onChange={event => setBulkMarkets(event.target.value)} placeholder='R_10, R_25' /></label><div className='vt-inline-fields'><label className='vt-field'>Contract side<select value={manualSide} onChange={event => setManualSide(event.target.value as TradeSide)}><option value='over'>Digit Over</option><option value='under'>Digit Under</option></select></label><label className='vt-field'>Barrier<input type='number' min='0' max='9' value={manualBarrier} onChange={event => setManualBarrier(event.target.value)} /></label></div>{RiskControls()}<button disabled={!authorized || tradeBusy} className='vt-button vt-button--primary' onClick={async () => { const symbols = [...new Set(bulkMarkets.split(',').map(value => value.trim().toUpperCase()).filter(symbol => availableMarkets.has(symbol)))]; if (!symbols.length) { setTradeMessage('Enter one or more supported Volatility market symbols.'); return; } for (const symbol of symbols) { const result = await executeTrade(symbol, manualSide, parseNumber(manualBarrier, 2)); if (!result) break; } }}>Place Bulk Orders</button><p className='vt-helper-text'>Only verified Volatility symbols are accepted. Orders are submitted sequentially; one unsettled contract blocks the next.</p></section>;
             case 'Bot Builder':
-                return <section className='vt-native-builder'><div className='vt-builder-host__title'><div><span className='vt-eyebrow'>DERIV BLOCKLY</span><h2>Bot Builder</h2></div><span>Use the Deriv Blockly workspace below. XML strategies can be loaded from Freebot.</span></div><Main /><BotBuilder /></section>;
+                return <section className='vt-native-builder'><div className='vt-builder-host__title'><div><span className='vt-eyebrow'>DERIV BLOCKLY</span><h2>Bot Builder</h2></div><span>Use the Deriv Blockly workspace below. XML strategies can be loaded from Freebot.</span></div><BotBuilder /></section>;
             case 'Terminal':
                 return <section className='vt-card vt-terminal'><div className='vt-card__heading'><div><span className='vt-eyebrow'>DERIV WEBSOCKET</span><h2>Terminal</h2></div><span className='vt-terminal-status'><i />{connection}</span></div><p>Live API activity, market ticks, account authorization, and contract execution events.</p><div className='vt-log-list'>{logs.map(log => <div key={log.id} className={`vt-log vt-log--${log.level}`}><time>{log.time}</time><b>{log.level.toUpperCase()}</b><span>{log.message}</span>{log.data !== undefined && <pre>{JSON.stringify(log.data, null, 2)}</pre>}</div>)}{logs.length === 0 && <div className='vt-log-empty'>Waiting for Deriv API events…</div>}</div><button className='vt-button vt-button--soft' onClick={() => setLogs([])}>Clear terminal</button></section>;
             case 'Bot Builder 2':
@@ -589,7 +587,7 @@ const ViitraderWorkspace = () => {
                 </div>
             ) : (
                 <main className='vt-shell'>
-                    <header className='vt-header'><a className='vt-logo' href='#dashboard' onClick={event => { event.preventDefault(); selectTab('Dashboard'); }}><span className='vt-brand-mark vt-brand-mark--small'>V</span><span><b>VIITRADER</b><small>MARKET WORKSPACE</small></span></a><div className='vt-header__center'><span className={`vt-connection-pill vt-connection-pill--${connection}`}><i />{connection}</span><span className={authorized ? 'vt-authorized' : ''}>{authorized ? 'Account authorized' : 'Public market feed'}</span></div><div className='vt-header__actions'><label className='vt-appid'>App ID<input aria-label='Deriv App ID' value={appId} onChange={event => { setAppId(event.target.value); localStorage.setItem('viitrader_app_id', event.target.value); }} placeholder='Your Deriv App ID' /></label><button className='vt-button vt-button--header' onClick={() => void connect()}>Reconnect</button></div></header>
+                    <header className='vt-header'><a className='vt-logo' href='#dashboard' onClick={event => { event.preventDefault(); selectTab('Dashboard'); }}><span className='vt-brand-mark vt-brand-mark--small'>V</span><span><b>VIITRADER</b><small>MARKET WORKSPACE</small></span></a><div className='vt-header__center'><span className={`vt-connection-pill vt-connection-pill--${connection}`}><i />{connection}</span><span className={authorized ? 'vt-authorized' : ''}>{authorized ? 'Account authorized' : 'Public market feed'}</span></div><div className='vt-header__actions'><button className='vt-button vt-button--header' onClick={() => void connect()}>Reconnect</button></div></header>
                     <nav className='vt-nav' aria-label='Main navigation'>{TABS.map(tab => <button key={tab} onClick={() => selectTab(tab)} className={activeTab === tab ? 'is-active' : ''}>{tab === 'Bot Builder' ? 'Bot Builder' : tab}{tab === 'Bot Builder 2' && <span className='vt-nav-badge'>Vbot</span>}</button>)}</nav>
                     <div className='vt-account-bar'><div className='vt-api-token'><label htmlFor='vt-token'>Deriv API token</label><input id='vt-token' type='password' autoComplete='off' value={token} onChange={event => { setToken(event.target.value); sessionStorage.setItem('viitrader_api_token', event.target.value); setAuthorized(false); }} placeholder='Paste a token with trading permission' /><button className='vt-button vt-button--primary' disabled={connection !== 'connected' || !token.trim()} onClick={() => void authorize()}>{authorized ? 'Re-authorize' : 'Authorize'}</button>{token && <button className='vt-clear-token' onClick={() => { setToken(''); sessionStorage.removeItem('viitrader_api_token'); setAuthorized(false); }}>Clear token</button>}</div><p>{tradeMessage}</p></div>
                     <div className='vt-workspace'><aside className={`vt-dock ${digitPanelOpen ? 'is-open' : ''}`}><button className='vt-dock-toggle' title='Toggle Digit Distribution' aria-label='Toggle Digit Distribution' onClick={() => setDigitPanelOpen(open => !open)} aria-expanded={digitPanelOpen}><span>◉</span><b>Digit Distribution</b><i>{digitPanelOpen ? '‹' : '›'}</i></button>{digitPanelOpen && <div className='vt-dock-content'><label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{DERIV_MARKETS.map(market => <option key={market.symbol} value={market.symbol}>{market.label}</option>)}</select></label>{DigitAnalysis({ snapshot: digitSnapshot })}</div>}</aside><div className='vt-main-content'><div className='vt-page-heading'><div><span className='vt-eyebrow'>{activeTab === 'Dashboard' ? 'YOUR LIVE WORKSPACE' : 'VIITRADER WORKSPACE'}</span><h1>{activeTab}</h1></div><span className='vt-market-count'>{Object.values(markets).filter(market => market.tickCount > 0).length} / {DERIV_MARKETS.length} markets streaming</span></div>{renderContent()}</div></div>
