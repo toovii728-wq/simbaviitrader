@@ -105,7 +105,7 @@ const FreshTradingWorkspace = observer(() => {
     const volatilityMarkets = markets.filter(x => /volatility/i.test(x.name));
     const scanRows = volatilityMarkets.map(market => {
         const samples = digitHistory[market.symbol] ?? [];
-        const counts = Array.from({ length: 10 }, (_, digit) => samples.filter(value => value === digit).length);
+        const counts = samples.reduce((totals, digit) => { totals[digit] += 1; return totals; }, Array(10).fill(0) as number[]);
         const p = counts.map(count => samples.length ? count * 100 / samples.length : 0);
         const lowOdd = ODD_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => a.pct - b.pct)[0];
         const lowEven = EVEN_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => a.pct - b.pct)[0];
