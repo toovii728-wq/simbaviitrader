@@ -1,6 +1,6 @@
 {
   "name": "my-trading-bot",
-  "version": "0.6.8",
+  "version": "0.7.0",
   "private": true,
   "engines": {
     "node": ">=22.12"
