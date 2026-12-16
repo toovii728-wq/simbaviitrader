@@ -15,7 +15,8 @@ import './layout.scss';
 const Layout = observer(() => {
     const { isDesktop } = useDevice();
     const store = useStore();
-    const is_quick_strategy_active = store?.quick_strategy?.is_open;\n    const isLoggedIn = Boolean(store?.client?.is_logged_in);
+    const is_quick_strategy_active = store?.quick_strategy?.is_open;
+    const isLoggedIn = Boolean(store?.client?.is_logged_in);
     const isCallbackPage = window.location.pathname === '/callback';
 
     const checkClientAccount = JSON.parse(localStorage.getItem('clientAccounts') ?? '{}');
@@ -146,7 +147,8 @@ const Layout = observer(() => {
         <div
             className={clsx('layout', {
                 responsive: isDesktop,
-                'quick-strategy-active': is_quick_strategy_active && !isDesktop,\n                'fresh-landing-shell': !isLoggedIn,
+                'quick-strategy-active': is_quick_strategy_active && !isDesktop,
+                'fresh-landing-shell': !isLoggedIn,
             })}
         >
             {!isCallbackPage && isLoggedIn && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
