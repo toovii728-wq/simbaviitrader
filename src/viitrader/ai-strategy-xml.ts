@@ -20,12 +20,12 @@ const numberBlock = (value: number) =>
 const variableField = (id: string, name: string) =>
     `<field name="VAR" id="${id}">${name}</field>`;
 
-const totalProfitComparison = (operator: 'GTE' | 'LTE', value: number) =>
+const totalProfitComparison = (operator: 'GTE' | 'LTE' | 'LT' | 'GT', value: number) =>
     `<block type="logic_compare"><field name="OP">${operator}</field><value name="A"><block type="total_profit"></block></value><value name="B"><block type="math_number"><field name="NUM">${value}</field></block></value></block>`;
 
 const riskGuard = (takeProfit: number, stopLoss: number) =>
     `<block type="logic_operation"><field name="OP">AND</field>
-        <value name="A">${totalProfitComparison('LTE', takeProfit - 0.0000001)}</value>
+        <value name="A">${totalProfitComparison('LT', takeProfit)}</value>
         <value name="B"><block type="logic_compare"><field name="OP">GT</field><value name="A"><block type="total_profit"></block></value><value name="B"><block type="math_number"><field name="NUM">${-stopLoss}</field></block></value></block></value>
     </block>`;
 
@@ -136,7 +136,7 @@ export const buildAiStrategyXml = (config: AiBotConfig): string => {
     const parsed = new DOMParser().parseFromString(xml, 'application/xml');
     if (parsed.getElementsByTagName('parsererror').length) throw new Error('The generated Blockly XML is not valid XML.');
     const blocks = Array.from(parsed.getElementsByTagName('block'));
-    const required = ['trade_definition', 'trade_definition_market', 'trade_definition_tradetype', 'trade_definition_contracttype', 'trade_definition_tradeoptions', 'before_purchase', 'purchase', 'during_purchase', 'after_purchase', 'trade_again'];
+    const required = ['trade_definition', 'trade_definition_market', 'trade_definition_tradetype', 'trade_definition_contracttype', 'trade_definition_tradeoptions', 'before_purchase', 'purchase', 'last_digit', 'controls_if', 'logic_compare', 'during_purchase', 'check_sell', 'sell_at_market', 'total_profit', 'after_purchase', 'trade_again', ...(isOverUnder ? ['contract_check_result', 'variables_set', 'variables_get'] : [])];
     const present = new Set(blocks.map(block => block.getAttribute('type')));
     const missing = required.filter(type => !present.has(type));
     if (missing.length) throw new Error(`Generated bot is missing required Deriv blocks: ${missing.join(', ')}`);
