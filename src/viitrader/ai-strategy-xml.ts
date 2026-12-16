@@ -87,7 +87,7 @@ export const buildAiStrategyXml = (config: AiBotConfig): string => {
         <block type="trade_definition" x="0" y="0">
             <statement name="TRADE_OPTIONS">
                 <block type="trade_definition_market">
-                    <field name="MARKET_LIST">volidx</field>
+                    <field name="MARKET_LIST">synthetic_index</field>
                     <field name="SUBMARKET_LIST">random_index</field>
                     <field name="SYMBOL_LIST">${xmlEscape(symbol)}</field>
                     <next><block type="trade_definition_tradetype">
