@@ -5,7 +5,7 @@ import { DERIV_MARKETS, DerivLiveClient, DerivMarket, TickSnapshot } from './der
 import { getVbotStrategy, Strategy } from './strategies';
 import './viitrader.scss';
 
-type WorkspaceTab = 'Dashboard' | 'Dig Bot' | 'Freebot';
+type WorkspaceTab = 'Dashboard' | 'Bot Builder' | 'Free Bots' | 'Analysis Tool' | 'AI Scanner' | 'Manual Trading' | 'Bulk Trade' | 'Charts' | 'Tutorials';
 type FreebotSide = 'Higher' | 'Lower';
 type LogEntry = {
     id: number;
@@ -16,16 +16,17 @@ type LogEntry = {
 };
 type TradeOrder =
     | { kind: 'digit'; symbol: string; side: 'over' | 'under'; barrier: number; stake: number; duration: number }
+    | { kind: 'digit-contract'; symbol: string; contractType: 'DIGITEVEN' | 'DIGITODD' | 'DIGITMATCH' | 'DIGITDIFF'; barrier?: number; stake: number; duration: number }
     | { kind: 'higher-lower'; symbol: string; side: FreebotSide; barrier: number; stake: number; duration: number };
 type TradeCycle = {
-    kind: 'dig-bot' | 'freebot';
+    kind: 'dig-bot' | 'freebot' | 'manual' | 'bulk';
     pending: Set<number>;
     submitting: boolean;
     failed: boolean;
     strategy?: Strategy;
 };
 
-const TABS: WorkspaceTab[] = ['Dashboard', 'Dig Bot', 'Freebot'];
+const TABS: WorkspaceTab[] = ['Dashboard', 'Bot Builder', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Manual Trading', 'Bulk Trade', 'Charts', 'Tutorials'];
 const DERIV_APP_ID = process.env.NEXT_PUBLIC_DERIV_APP_ID ?? '';
 
 const parseNumber = (value: string, fallback: number) => {
@@ -67,6 +68,10 @@ const ViitraderWorkspace = observer(() => {
     const [lowerDuration, setLowerDuration] = useState('2');
     const [lowerBarrier, setLowerBarrier] = useState('1');
     const [freebotNextSide, setFreebotNextSide] = useState<FreebotSide>('Higher');
+    const [manualContract, setManualContract] = useState<'DIGITOVER' | 'DIGITUNDER' | 'DIGITEVEN' | 'DIGITODD' | 'DIGITMATCH' | 'DIGITDIFF'>('DIGITOVER');
+    const [manualBarrier, setManualBarrier] = useState('5');
+    const [manualDuration, setManualDuration] = useState('1');
+    const [bulkMarkets, setBulkMarkets] = useState<string[]>([]);
     const clientRef = useRef<DerivLiveClient | null>(null);
     const logIdRef = useRef(0);
     const cycleRef = useRef<TradeCycle | null>(null);
@@ -278,6 +283,15 @@ const ViitraderWorkspace = observer(() => {
                     ? liveClient.buyDigitContract({
                           symbol: order.symbol,
                           contractType: order.side === 'over' ? 'DIGITOVER' : 'DIGITUNDER',
+                          barrier: order.barrier,
+                          stake: order.stake,
+                          currency,
+                          duration: order.duration,
+                      })
+                    : order.kind === 'digit-contract'
+                    ? liveClient.buyDigitContract({
+                          symbol: order.symbol,
+                          contractType: order.contractType,
                           barrier: order.barrier,
                           stake: order.stake,
                           currency,
@@ -598,6 +612,106 @@ const ViitraderWorkspace = observer(() => {
         </div>
     );
 
+    const renderAnalysisTool = () => {
+        const snapshot = selectedMarket;
+        const rankedDigits = (snapshot?.percentages ?? Array(10).fill(0))
+            .map((percentage, digit) => ({ digit, percentage, count: snapshot?.counts[digit] ?? 0 }))
+            .sort((a, b) => b.percentage - a.percentage);
+        return (
+            <div className='vt-tools-grid'>
+                <section className='vt-card'>
+                    <div className='vt-card__heading'><div><span className='vt-eyebrow'>LIVE MARKET ANALYSIS</span><h2>Digit Analysis</h2></div><span className='vt-live-label'><i />{snapshot ? 'Live data' : 'Waiting for ticks'}</span></div>
+                    <label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{marketOptions.map(market => <option key={market.symbol} value={market.symbol}>{market.label} ({market.symbol})</option>)}</select></label>
+                    {snapshot ? <><div className='vt-analysis-summary'><div><span>Latest quote</span><b>{snapshot.quote.toFixed(snapshot.pipSize)}</b></div><div><span>Latest digit</span><b>{snapshot.lastDigit}</b></div><div><span>Ticks sampled</span><b>{snapshot.tickCount}</b></div></div><div className='vt-analysis-bars'>{snapshot.percentages.map((percentage, digit) => <div className='vt-analysis-bar' key={digit}><span>{digit}</span><div><i style={{ width: percentage + '%' }} /></div><b>{percentage.toFixed(1)}%</b></div>)}</div><div className='vt-recent-digits'><span>RECENT DIGITS</span><div>{snapshot.digits.slice(-30).reverse().map((digit, index) => <b key={index} className={index === 0 ? 'is-latest' : ''}>{digit}</b>)}</div></div></> : <p className='vt-helper-text'>Waiting for live market ticks. The analysis will populate automatically when data arrives.</p>}
+                </section>
+                <section className='vt-card'><span className='vt-eyebrow'>DISTRIBUTION INSIGHTS</span><h2>Digit Frequency Ranking</h2><div className='vt-ranking-list'>{rankedDigits.map((item, index) => <div key={item.digit}><span className='vt-ranking-position'>#{index + 1}</span><b>Digit {item.digit}</b><span>{item.count} ticks</span><strong>{item.percentage.toFixed(1)}%</strong></div>)}</div><p className='vt-disclaimer'>Historical digit frequency is descriptive only. It does not predict the next tick or guarantee a trading outcome.</p></section>
+            </div>
+        );
+    };
+
+    const renderAiScanner = () => {
+        const scanned = Object.values(markets).filter(snapshot => snapshot.tickCount > 0).map(snapshot => ({
+            snapshot,
+            signal: getVbotStrategy(snapshot),
+            strongest: snapshot.percentages.indexOf(Math.max(...snapshot.percentages)),
+        })).sort((a, b) => Number(Boolean(b.signal)) - Number(Boolean(a.signal)) || b.snapshot.tickCount - a.snapshot.tickCount);
+        return (
+            <section className='vt-card'>
+                <div className='vt-card__heading'><div><span className='vt-eyebrow'>RULE-BASED MARKET SCANNER</span><h2>AI Scanner</h2></div><span className='vt-live-label'><i />Scanning {scanned.length} markets</span></div>
+                <p>Scanner reviews live Volatility tick samples, digit distribution and the existing Vbot setup rules. It reports patterns for review; it does not predict prices or guarantee signals.</p>
+                <div className='vt-scanner-grid'>{scanned.map(({ snapshot, signal, strongest }) => <article className='vt-scanner-card' key={snapshot.symbol}><div className='vt-strategy-card__top'><span className='vt-symbol-pill'>{snapshot.symbol}</span><span className={signal ? 'vt-signal-pill' : 'vt-neutral-pill'}>{signal ? 'Setup found' : 'No setup'}</span></div><h3>{signal ? (signal.side === 'over' ? 'Potential Over 2 setup' : 'Potential Under 7 setup') : 'Monitoring market'}</h3><p>Quote {snapshot.quote.toFixed(snapshot.pipSize)} · {snapshot.tickCount} sampled ticks</p><div className='vt-scanner-meter'><span>Most frequent digit: {strongest}</span><b>{snapshot.percentages[strongest].toFixed(1)}%</b></div>{signal && <small>Rule match: digits {signal.side === 'over' ? '0–2' : '7–9'} are each below 9.8% in this rolling sample.</small>}</article>)}{scanned.length === 0 && <div className='vt-empty-card'>Waiting for live ticks from Deriv.</div>}</div>
+                <p className='vt-disclaimer'>This is a transparent rule-based scanner, not a machine-learning prediction service. Synthetic indices can move unpredictably.</p>
+            </section>
+        );
+    };
+
+    const submitManualTrade = () => {
+        if (!authorized) { setTradeMessage('Log in with Deriv before placing a manual trade.'); return; }
+        const amount = parseNumber(stake, 0);
+        const duration = parseNumber(manualDuration, 0);
+        const needsBarrier = ['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIGITDIFF'].includes(manualContract);
+        const barrier = parseNumber(manualBarrier, -1);
+        if (amount <= 0 || !Number.isInteger(duration) || duration < 1 || (needsBarrier && (!Number.isInteger(barrier) || barrier < 0 || barrier > 9))) {
+            setTradeMessage('Check your stake, duration and digit barrier (0–9).'); return;
+        }
+        const order: TradeOrder = { kind: 'digit-contract', symbol: marketFilter, contractType: manualContract, barrier: needsBarrier ? barrier : undefined, stake: amount, duration };
+        placeOrders('manual', [order]);
+        setTradeMessage('Manual trade request submitted. Check the trade log for confirmation.');
+    };
+
+    const submitBulkTrades = () => {
+        if (!authorized) { setTradeMessage('Log in with Deriv before starting bulk trades.'); return; }
+        const amount = parseNumber(stake, 0);
+        const duration = parseNumber(manualDuration, 0);
+        const needsBarrier = ['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIGITDIFF'].includes(manualContract);
+        const barrier = parseNumber(manualBarrier, -1);
+        const selected = bulkMarkets.filter(symbol => availableMarkets.has(symbol));
+        if (!selected.length || amount <= 0 || !Number.isInteger(duration) || duration < 1 || (needsBarrier && (!Number.isInteger(barrier) || barrier < 0 || barrier > 9))) {
+            setTradeMessage('Select at least one active market and check your stake, duration and barrier.'); return;
+        }
+        const orders: TradeOrder[] = selected.map(symbol => ({ kind: 'digit-contract', symbol, contractType: manualContract, barrier: needsBarrier ? barrier : undefined, stake: amount, duration }));
+        placeOrders('bulk', orders);
+        setTradeMessage('Bulk trade requests submitted. Review each result in the trade log.');
+    };
+
+    const renderManualTrading = () => (
+        <section className='vt-card'>
+            <div className='vt-card__heading'><div><span className='vt-eyebrow'>MANUAL ORDER TICKET</span><h2>Manual Trading</h2></div><span className='vt-live-label'><i />{authorized ? 'Account authorized' : 'Login required'}</span></div>
+            <div className='vt-trade-form'>
+                <label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{marketOptions.map(market => <option key={market.symbol} value={market.symbol}>{market.label} ({market.symbol})</option>)}</select></label>
+                <label className='vt-field'>Contract type<select value={manualContract} onChange={event => setManualContract(event.target.value as typeof manualContract)}><option value='DIGITOVER'>Over</option><option value='DIGITUNDER'>Under</option><option value='DIGITEVEN'>Even</option><option value='DIGITODD'>Odd</option><option value='DIGITMATCH'>Matches</option><option value='DIGITDIFF'>Differs</option></select></label>
+                {['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIGITDIFF'].includes(manualContract) && <label className='vt-field'>Barrier digit (0–9)<input type='number' min='0' max='9' step='1' value={manualBarrier} onChange={event => setManualBarrier(event.target.value)} /></label>}
+                <label className='vt-field'>Stake ({accountCurrency || 'account currency'})<input type='number' min='0.35' step='0.01' value={stake} onChange={event => setStake(event.target.value)} /></label>
+                <label className='vt-field'>Duration (ticks)<input type='number' min='1' step='1' value={manualDuration} onChange={event => setManualDuration(event.target.value)} /></label>
+            </div>
+            <div className='vt-action-row'><button className='vt-button vt-button--primary' disabled={!authorized || tradeBusy} onClick={submitManualTrade}>Place Trade</button><span className='vt-helper-text'>A single trade will be placed on the selected market.</span></div>
+            <p className='vt-disclaimer'>Live trades use your connected Deriv account and real funds. Check all values before placing an order.</p>
+        </section>
+    );
+
+    const renderBulkTrade = () => (
+        <section className='vt-card'>
+            <div className='vt-card__heading'><div><span className='vt-eyebrow'>MULTI-MARKET EXECUTION</span><h2>Bulk Trade</h2></div><span className='vt-live-label'><i />{bulkMarkets.length} selected</span></div>
+            <div className='vt-trade-form'>
+                <label className='vt-field'>Contract type<select value={manualContract} onChange={event => setManualContract(event.target.value as typeof manualContract)}><option value='DIGITOVER'>Over</option><option value='DIGITUNDER'>Under</option><option value='DIGITEVEN'>Even</option><option value='DIGITODD'>Odd</option><option value='DIGITMATCH'>Matches</option><option value='DIGITDIFF'>Differs</option></select></label>
+                {['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIGITDIFF'].includes(manualContract) && <label className='vt-field'>Barrier digit (0–9)<input type='number' min='0' max='9' step='1' value={manualBarrier} onChange={event => setManualBarrier(event.target.value)} /></label>}
+                <label className='vt-field'>Stake per market<input type='number' min='0.35' step='0.01' value={stake} onChange={event => setStake(event.target.value)} /></label>
+                <label className='vt-field'>Duration (ticks)<input type='number' min='1' step='1' value={manualDuration} onChange={event => setManualDuration(event.target.value)} /></label>
+            </div>
+            <div className='vt-market-select-grid'>{marketOptions.map(market => <label key={market.symbol}><input type='checkbox' checked={bulkMarkets.includes(market.symbol)} onChange={event => setBulkMarkets(current => event.target.checked ? [...current, market.symbol] : current.filter(symbol => symbol !== market.symbol))} /><span><b>{market.label}</b><small>{market.symbol} · {markets[market.symbol]?.tickCount ? 'Live' : 'Waiting for ticks'}</small></span></label>)}</div>
+            <div className='vt-action-row'><button className='vt-button vt-button--primary' disabled={!authorized || tradeBusy || !bulkMarkets.length} onClick={submitBulkTrades}>Place {bulkMarkets.length} Trades</button><button className='vt-button vt-button--soft' onClick={() => setBulkMarkets(marketOptions.map(market => market.symbol))}>Select All</button><button className='vt-button vt-button--soft' onClick={() => setBulkMarkets([])}>Clear</button></div>
+            <p className='vt-disclaimer'>Each selected market receives a separate live contract. Total stake is stake per market × number of selected markets. Review your exposure before confirming.</p>
+        </section>
+    );
+
+    const renderCharts = () => (
+        <section className='vt-card'><div className='vt-card__heading'><div><span className='vt-eyebrow'>LIVE QUOTES</span><h2>Market Charts</h2></div><span className='vt-live-label'><i />Live tick feed</span></div><div className='vt-market-grid'>{marketOptions.map(market => { const snapshot = markets[market.symbol]; return <button key={market.symbol} className={`vt-market-tile ${marketFilter === market.symbol ? 'is-selected' : ''}`} onClick={() => setMarketFilter(market.symbol)}><span>{market.group}</span><strong>{market.label}</strong><b>{snapshot ? snapshot.quote.toFixed(snapshot.pipSize) : 'Waiting for tick'}</b><small>{snapshot?.tickCount ?? 0} sampled ticks · latest digit {snapshot?.lastDigit ?? '—'}</small></button>; })}</div><p className='vt-helper-text'>Select a market to inspect its live quote and digit history in Analysis Tool.</p></section>
+    );
+
+    const renderTutorials = () => (
+        <section className='vt-card'><span className='vt-eyebrow'>LEARN THE WORKSPACE</span><h2>Tutorials & Help</h2><div className='vt-tutorial-list'><article><b>1. Connect your Deriv account</b><p>Use the standard Deriv Log in control in the application header. Confirm the account shown before placing trades.</p></article><article><b>2. Read Analysis Tool</b><p>Choose a market and review its rolling digit distribution, latest quote and recent digits.</p></article><article><b>3. Review AI Scanner signals</b><p>Signals are rule-based observations from recent ticks, not predictions or guarantees.</p></article><article><b>4. Manage risk</b><p>Use small stakes, define session limits and remember that losses are possible. Never trade money you cannot afford to lose.</p></article></div></section>
+    );
+
     const renderDashboard = () => (
         <div className='vt-dashboard-grid'>
             <section className='vt-card vt-market-overview'>
@@ -784,8 +898,14 @@ const ViitraderWorkspace = observer(() => {
                 <div className='vt-main-content'>
                     <div className='vt-page-heading'><div><span className='vt-eyebrow'>LIVE VOLATILITY MARKETS</span><h1>{activeTab}</h1></div><span className='vt-market-count'>{Object.values(markets).filter(market => market.tickCount > 0).length} / {marketOptions.length} markets streaming</span></div>
                     {activeTab === 'Dashboard' && renderDashboard()}
-                    {activeTab === 'Dig Bot' && renderDigBot()}
-                    {activeTab === 'Freebot' && renderFreebot()}
+                    {activeTab === 'Bot Builder' && renderDigBot()}
+                    {activeTab === 'Free Bots' && renderFreebot()}
+                    {activeTab === 'Analysis Tool' && renderAnalysisTool()}
+                    {activeTab === 'AI Scanner' && renderAiScanner()}
+                    {activeTab === 'Manual Trading' && renderManualTrading()}
+                    {activeTab === 'Bulk Trade' && renderBulkTrade()}
+                    {activeTab === 'Charts' && renderCharts()}
+                    {activeTab === 'Tutorials' && renderTutorials()}
                 </div>
             </div>
         </main>
