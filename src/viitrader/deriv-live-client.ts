@@ -128,8 +128,8 @@ export class DerivLiveClient {
 
     async buyDigitContract(options: {
         symbol: string;
-        contractType: 'DIGITOVER' | 'DIGITUNDER';
-        barrier: number;
+        contractType: 'DIGITOVER' | 'DIGITUNDER' | 'DIGITEVEN' | 'DIGITODD' | 'DIGITMATCH' | 'DIGITDIFF';
+        barrier?: number;
         stake: number;
         currency: string;
         duration?: number;
@@ -137,7 +137,7 @@ export class DerivLiveClient {
         return this.buyContract({
             symbol: options.symbol,
             contractType: options.contractType,
-            barrier: String(options.barrier),
+            ...(options.barrier === undefined ? {} : { barrier: String(options.barrier) }),
             stake: options.stake,
             currency: options.currency,
             duration: options.duration,
@@ -173,7 +173,7 @@ export class DerivLiveClient {
     private async buyContract(options: {
         symbol: string;
         contractType: 'DIGITOVER' | 'DIGITUNDER' | 'CALL' | 'PUT';
-        barrier: string;
+        barrier?: string;
         stake: number;
         currency: string;
         duration?: number;
@@ -187,7 +187,7 @@ export class DerivLiveClient {
             duration: options.duration ?? 1,
             duration_unit: 't',
             symbol: options.symbol,
-            barrier: options.barrier,
+            ...(options.barrier === undefined ? {} : { barrier: options.barrier }),
         });
         if (proposal.error) throw new Error(proposal.error.message ?? 'The trade proposal was rejected.');
         const proposalId = proposal.proposal?.id;
