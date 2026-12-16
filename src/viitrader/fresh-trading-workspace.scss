@@ -44,3 +44,28 @@
 .fresh-app-root .fresh-native-builder .blocklyScrollbarHandle {
   fill: #d6ad57 !important;
 }
+
+
+/* AI scanner: digit frequency, risk inputs and strategy controls */
+.fresh-ai-scanner .fresh-mode-switch{display:flex;gap:8px;margin:22px 0 16px}
+.fresh-ai-scanner .fresh-mode-switch button{padding:10px 16px;border:1px solid #ffffff2b;border-radius:5px;background:#17131c;color:#ffffffb8;font-size:9px;font-weight:700;letter-spacing:.08em}
+.fresh-ai-scanner .fresh-mode-switch button.active{border-color:#d6ad57;background:#d6ad571c;color:#f3d66b}
+.fresh-risk-inputs{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+.fresh-risk-inputs label{display:grid;gap:7px;color:#d6ad57;font-size:8px;letter-spacing:.12em}
+.fresh-risk-inputs input{width:150px;padding:10px;border:1px solid #ffffff2b;border-radius:5px;background:#17131c;color:#fff}
+.fresh-scan-rules{max-width:850px;margin:16px 0;padding:13px 15px;border-left:2px solid #d6ad57;background:#d6ad570d;color:#ffffffc2;font-size:10px;line-height:1.7}
+.fresh-ai-scanner .fresh-scanner-list{max-width:100%}
+.fresh-scan-row{padding:15px 2px!important}
+.fresh-scan-row-head{display:flex;justify-content:space-between;gap:12px}
+.fresh-scan-row-head b{color:#f3d66b;font-size:8px;white-space:nowrap}
+.fresh-progress{height:3px;margin:9px 0 12px;background:#ffffff19;border-radius:8px;overflow:hidden}
+.fresh-progress i{display:block;height:100%;background:linear-gradient(90deg,#d6ad57,#f08ab8)}
+.fresh-digit-bars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:7px;min-height:88px;padding:8px 0}
+.fresh-digit-bars>div{display:flex;min-width:0;flex-direction:column;align-items:center;gap:5px}
+.fresh-digit-bars small{color:#ffffffbd;font-size:9px}
+.fresh-digit-bars>div>i{position:relative;display:flex;align-items:flex-end;width:100%;height:43px;border-radius:3px;background:#ffffff0c;overflow:hidden}
+.fresh-digit-bars>div>i>b{display:block;width:100%;min-height:2px;border-radius:3px 3px 0 0;background:#f08ab8}
+.fresh-digit-bars em{color:#ffffffa0;font-size:7px;font-style:normal}
+.fresh-load-signal{margin-top:10px;padding:11px 15px;border:1px solid #d6ad57;border-radius:5px;background:#d6ad571b;color:#f3d66b!important;font-size:9px;font-weight:700;letter-spacing:.06em}
+.fresh-scan-footnote{margin-top:20px;color:#ffffff78;font-size:9px;line-height:1.7}
+@media(max-width:600px){.fresh-digit-bars{gap:3px}.fresh-digit-bars em{font-size:6px}.fresh-digit-bars>div>i{height:34px}.fresh-scan-row-head{align-items:flex-start;flex-direction:column;gap:5px}}
