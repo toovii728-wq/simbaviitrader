@@ -7,6 +7,7 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import BotBuilder from '@/pages/bot-builder/bot-builder';
+import { buildAiStrategyXml, type AiStrategy } from './ai-strategy-xml';
 import './fresh-trading-workspace.scss';
 
 type Tab = 'Dashboard' | 'Free Bots' | 'Analysis Tool' | 'AI Scanner' | 'Manual Trading' | 'Bulk Trade' | 'Charts' | 'Bot Builder' | 'Tutorials';
@@ -31,7 +32,8 @@ const FreshTradingWorkspace = observer(() => {
     const [quotes, setQuotes] = useState<Record<string, Quote>>({});
     const [digitHistory, setDigitHistory] = useState<Record<string, number[]>>({});
     const [scanMode, setScanMode] = useState<'OVER_UNDER' | 'EVEN_ODD'>('OVER_UNDER');
-    const [risk, setRisk] = useState({ takeProfit: '10', stopLoss: '20' });
+    const [risk, setRisk] = useState({ takeProfit: '10', stopLoss: '20', stake: '1', durationTicks: '1' });
+    const [loadError, setLoadError] = useState('');
     const [selected, setSelected] = useState('R_75');
     const [loginBusy, setLoginBusy] = useState(false);
     const [loginError, setLoginError] = useState('');
@@ -100,19 +102,45 @@ const FreshTradingWorkspace = observer(() => {
         const p = counts.map(count => samples.length ? count * 100 / samples.length : 0);
         const lowOdd = ODD_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => a.pct - b.pct)[0];
         const lowEven = EVEN_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => a.pct - b.pct)[0];
-        const highOdd = Math.max(...ODD_DIGITS.map(digit => p[digit]));
-        const highEven = Math.max(...EVEN_DIGITS.map(digit => p[digit]));
+        const highOddDigit = ODD_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
+        const highEvenDigit = EVEN_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
         const middle = [3, 4, 5, 6, 7, 8].map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[1];
-        const over = samples.length === SCAN_TICKS && p[0] < 10 && p[1] < 10 && p[2] < 10 && [7,8,9].every(d => p[d] > 10.5);
-        const under = samples.length === SCAN_TICKS && [7,8,9].every(d => p[d] < 10) && [0,1,2].every(d => p[d] > 10.5);
-        const even = samples.length === SCAN_TICKS && highOdd >= 11.5;
-        const odd = samples.length === SCAN_TICKS && highEven >= 11.5;
+        const fullSample = samples.length === SCAN_TICKS;
+        const over = fullSample && p[0] < 10 && p[1] < 10 && p[2] < 10 && [7, 8, 9].every(d => p[d] > 10.5);
+        const under = fullSample && [7, 8, 9].every(d => p[d] < 10) && [0, 1, 2].every(d => p[d] > 10.5);
+        const even = fullSample && highOddDigit.pct >= 11.5 && lowOdd.pct < highOddDigit.pct;
+        const odd = fullSample && highEvenDigit.pct >= 11.5 && lowEven.pct < highEvenDigit.pct;
         const ready = scanMode === 'OVER_UNDER' ? over || under : even || odd;
-        return { ...market, samples: samples.length, p, lowOdd, lowEven, middle, over, under, even, odd, ready };
+        return { ...market, samples: samples.length, p, lowOdd, lowEven, highOddDigit, highEvenDigit, middle, over, under, even, odd, ready };
     });
     const chooseTab = (next: Tab) => {
         setTab(next);
         if (next === 'Bot Builder') dashboard.setActiveTab(DBOT_TABS.BOT_BUILDER);
+    };
+
+    const loadSignalIntoBot = (row: (typeof scanRows)[number], strategy: AiStrategy, entryDigit: number) => {
+        setLoadError('');
+        try {
+            const xml = buildAiStrategyXml({
+                strategy,
+                symbol: row.symbol,
+                entryDigit,
+                takeProfit: Number(risk.takeProfit),
+                stopLoss: Number(risk.stopLoss),
+                stake: Number(risk.stake),
+                durationTicks: Number(risk.durationTicks),
+                currency: client.currency || 'USD',
+            });
+            setTab('Bot Builder');
+            dashboard.setActiveTab(DBOT_TABS.BOT_BUILDER);
+            window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('simbavii:load-ai-bot', {
+                    detail: { xml, fileName: `SIMBAVII ${strategy} ${row.symbol}` },
+                }));
+            }, 450);
+        } catch (error) {
+            setLoadError(error instanceof Error ? error.message : 'Unable to create this Blockly strategy.');
+        }
     };
 
     if (!loggedIn) return (
@@ -172,7 +200,52 @@ const FreshTradingWorkspace = observer(() => {
                     <div className='fresh-tool-grid'>{NAV.filter(x => x !== 'Dashboard').map((item, i) => <button key={item} onClick={() => chooseTab(item)}><i>{String(i + 1).padStart(2, '0')}</i><b>{item}</b><span>↗</span></button>)}</div>
                 </> :
                 tab === 'Analysis Tool' ? <section className='fresh-tool-panel'><small>LIVE MARKET INTELLIGENCE</small><h2>Market analysis</h2><p>Live Deriv tick data. Historical digit activity does not predict the next tick.</p><label>SELECT MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-stat'><small>CURRENT QUOTE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for live tick…'}</strong><span>{selectedQuote ? 'Last digit: ' + selectedQuote.lastDigit : 'Waiting for Deriv market data.'}</span></div></section> :
-                tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner'><small>1000-TICK MARKET INTELLIGENCE</small><h2>AI Scanner</h2><p>Inakusanya ticks 1,000 kwa kila Volatility index kabla ya kuonyesha masharti. Historical percentages si guarantee ya tick inayofuata.</p><div className='fresh-mode-switch'><button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => setScanMode('OVER_UNDER')}>OVER / UNDER</button><button className={scanMode === 'EVEN_ODD' ? 'active' : ''} onClick={() => setScanMode('EVEN_ODD')}>EVEN / ODD</button></div><div className='fresh-risk-inputs'><label>TAKE PROFIT<input type='number' min='0.01' value={risk.takeProfit} onChange={e => setRisk(v => ({ ...v, takeProfit: e.target.value }))}/></label><label>STOP LOSS<input type='number' min='0.01' value={risk.stopLoss} onChange={e => setRisk(v => ({ ...v, stopLoss: e.target.value }))}/></label></div><div className='fresh-scan-rules'>{scanMode === 'OVER_UNDER' ? 'OVER 2: digits 0–2 <10%, digits 7–9 >10.5%; second-highest digit from 3–8 is the trigger. Recovery OVER 3. UNDER 7 recovery UNDER 6.' : 'EVEN: entry trigger is the lowest-percentage ODD digit. ODD: entry trigger is the lowest-percentage EVEN digit. Opposite parity high percentage must be at least 11.5%.'}</div><div className='fresh-scanner-list'>{scanRows.map(row => { const strategy = scanMode === 'OVER_UNDER' ? (row.over ? 'OVER 2' : row.under ? 'UNDER 7' : '') : (row.even ? 'EVEN' : row.odd ? 'ODD' : ''); const entry = scanMode === 'OVER_UNDER' ? row.middle?.digit : row.even ? row.lowOdd.digit : row.lowEven.digit; return <div className='fresh-scan-row' key={row.symbol}><div className='fresh-scan-row-head'><span>{row.name}</span><b>{row.samples}/1000 TICKS {row.ready ? '· MATCH' : ''}</b></div><div className='fresh-progress'><i style={{ width: (row.samples / 10) + '%' }}/></div><div className='fresh-digit-bars'>{row.p.map((pct, digit) => <div key={digit}><small>{digit}</small><i><b style={{ height: Math.max(2, Math.min(100, pct * 5)) + '%' }}/></i><em>{pct.toFixed(1)}%</em></div>)}</div>{row.ready && <div className='fresh-signal-ready'>SIGNAL FOUND · {strategy} · ENTRY TRIGGER {entry} · XML BUILDER INTEGRATION IN VALIDATION</div>}</div>; })}</div><div className='fresh-scan-footnote'>Martingale: OFF. No Martingale. The next build step is native Blockly XML generation and import validation before enabling Load to Bot Builder.</div></section> :
+                tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner'>
+                    <small>1000-TICK MARKET INTELLIGENCE</small>
+                    <h2>AI Scanner</h2>
+                    <p>Inakusanya ticks 1,000 kwa kila Volatility index, ikiwemo Volatility 1s pale Deriv active symbols inapopatikana. Signal hutolewa baada ya sample kamili ya ticks 1,000.</p>
+                    <div className='fresh-mode-switch'>
+                        <button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => setScanMode('OVER_UNDER')}>OVER / UNDER</button>
+                        <button className={scanMode === 'EVEN_ODD' ? 'active' : ''} onClick={() => setScanMode('EVEN_ODD')}>EVEN / ODD</button>
+                    </div>
+                    <div className='fresh-risk-inputs'>
+                        <label>TAKE PROFIT ({client.currency || 'USD'})<input type='number' min='0.01' step='0.01' value={risk.takeProfit} onChange={e => setRisk(v => ({ ...v, takeProfit: e.target.value }))}/></label>
+                        <label>STOP LOSS ({client.currency || 'USD'})<input type='number' min='0.01' step='0.01' value={risk.stopLoss} onChange={e => setRisk(v => ({ ...v, stopLoss: e.target.value }))}/></label>
+                        <label>STAKE ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label>
+                        <label>CONTRACT TICKS<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>
+                    </div>
+                    <div className='fresh-scan-rules'>{scanMode === 'OVER_UNDER' ? 'OVER 2: digits 0–2 below 10%, digits 7–9 above 10.5%; entry waits for the second-highest percentage digit among 3–8. After a loss, the next contract uses OVER 3. UNDER 7 uses the inverse edge conditions and UNDER 6 recovery.' : 'EVEN: red / lowest percentage entry must be an ODD digit, while the highest ODD digit must be at least 11.5% (green). ODD: red / lowest percentage entry must be an EVEN digit, while the highest EVEN digit must be at least 11.5% (green).'}</div>
+                    {loadError && <div className='fresh-error' role='alert'>{loadError}</div>}
+                    <div className='fresh-scanner-list'>
+                        {scanRows.map(row => {
+                            const progress = Math.round(row.samples / SCAN_TICKS * 100);
+                            const barClass = (digit: number) => {
+                                if (scanMode === 'EVEN_ODD') {
+                                    if (row.even && digit === row.lowOdd.digit) return 'entry-red';
+                                    if (row.even && digit === row.highOddDigit.digit) return 'signal-green';
+                                    if (row.odd && digit === row.lowEven.digit) return 'entry-red';
+                                    if (row.odd && digit === row.highEvenDigit.digit) return 'signal-green';
+                                } else if (row.over || row.under) {
+                                    const lowDigits = row.over ? [0, 1, 2] : [7, 8, 9];
+                                    const highDigits = row.over ? [7, 8, 9] : [0, 1, 2];
+                                    if (lowDigits.includes(digit)) return 'entry-red';
+                                    if (highDigits.includes(digit)) return 'signal-green';
+                                }
+                                return '';
+                            };
+                            return <div className='fresh-scan-row' key={row.symbol}>
+                                <div className='fresh-scan-row-head'><span>{row.name}</span><b>{row.samples}/1000 TICKS {row.ready ? '· MATCH FOUND' : '· SCANNING'}</b></div>
+                                <div className='fresh-progress'><i style={{ width: progress + '%' }}/></div>
+                                <div className='fresh-digit-bars'>{row.p.map((pct, digit) => <div className={barClass(digit)} key={digit}><small>{digit}</small><i><b style={{ height: Math.max(2, Math.min(100, pct * 5)) + '%' }}/></i><em>{pct.toFixed(1)}%</em></div>)}</div>
+                                {scanMode === 'OVER_UNDER' && row.over && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'OVER2', row.middle.digit)}>LOAD TO BOT BUILDER · OVER 2 · ENTRY {row.middle.digit}</button>}
+                                {scanMode === 'OVER_UNDER' && row.under && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'UNDER7', row.middle.digit)}>LOAD TO BOT BUILDER · UNDER 7 · ENTRY {row.middle.digit}</button>}
+                                {scanMode === 'EVEN_ODD' && row.even && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'EVEN', row.lowOdd.digit)}>LOAD TO BOT BUILDER · EVEN · RED ENTRY {row.lowOdd.digit}</button>}
+                                {scanMode === 'EVEN_ODD' && row.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'ODD', row.lowEven.digit)}>LOAD TO BOT BUILDER · ODD · RED ENTRY {row.lowEven.digit}</button>}
+                            </div>;
+                        })}
+                    </div>
+                    <div className='fresh-scan-footnote'>Martingale: OFF · Stake stays fixed. Take Profit and Stop Loss use total bot profit in your account currency. The generated Blockly XML is imported through Deriv's native loader; check the blocks before pressing Run.</div>
+                </section> :
                 tab === 'Free Bots' ? <section className='fresh-tool-panel'><small>BOT LIBRARY</small><h2>Free Bots</h2><p>A new library for downloadable Deriv Blockly strategies. XML files will be added only after validation against the native Deriv Bot Builder.</p><div className='fresh-empty'>Your new Free Bots library is being prepared.</div></section> :
                 tab === 'Manual Trading' || tab === 'Bulk Trade' ? <section className='fresh-tool-panel'><small>DERIV CONTRACT WORKSPACE</small><h2>{tab}</h2><p>This new workspace will use your connected Deriv account and authenticated WebSocket session. Trade execution controls are being rebuilt and are not enabled yet.</p><div className='fresh-contract-tags'><span>Even</span><span>Odd</span><span>Over / Under</span><span>Matches</span><span>Differs</span></div><div className='fresh-empty'>Live order placement will be enabled after contract validation and testing.</div></section> :
                 tab === 'Charts' ? <section className='fresh-tool-panel'><small>MARKET VISUALIZATION</small><h2>Charts</h2><p>Live quote cards are connected to the Deriv WebSocket feed. The chart workspace is being rebuilt in this new layout.</p><div className='fresh-market-grid'>{quoteList.slice(0, 8).map(q => <div key={q.symbol}><span>{q.name}</span><strong>{q.quote.toFixed(q.pipSize)}</strong><small>LIVE QUOTE</small></div>)}</div></section> :
