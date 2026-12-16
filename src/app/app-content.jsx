@@ -4,7 +4,6 @@ import { ToastContainer } from 'react-toastify';
 import AuthLoadingWrapper from '@/components/auth-loading-wrapper';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import useLiveChat from '@/components/chat/useLiveChat';
-import ChunkLoader from '@/components/loader/chunk-loader';
 import { getUrlBase } from '@/components/shared';
 import TransactionDetailsModal from '@/components/transaction-details';
 import { api_base, ApiHelpers, ServerTime } from '@/external/bot-skeleton';
@@ -134,20 +133,22 @@ const AppContent = observer(() => {
     return (
         <React.Fragment>
             {PreviewBranding && <Suspense fallback={null}><PreviewBranding uiReady={!is_loading} /></Suspense>}
-            {is_loading ? <ChunkLoader message={localize('Initializing Deriv connection...')} /> : (
-                <AuthLoadingWrapper>
-                    <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
-                        <BlocklyLoading />
-                        <div className='bot-dashboard bot fresh-app-root' data-testid='dt_bot_dashboard'>
-                            <Audio />
-                            <FreshTradingWorkspace />
-                            <BotStopped />
-                            <TransactionDetailsModal />
-                            <ToastContainer limit={3} draggable={false} />
-                        </div>
-                    </ThemeProvider>
-                </AuthLoadingWrapper>
-            )}
+            <AuthLoadingWrapper>
+                <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
+                    <div className='bot-dashboard bot fresh-app-root' data-testid='dt_bot_dashboard'>
+                        <FreshTradingWorkspace />
+                        {!is_loading && (
+                            <>
+                                <BlocklyLoading />
+                                <Audio />
+                                <BotStopped />
+                                <TransactionDetailsModal />
+                                <ToastContainer limit={3} draggable={false} />
+                            </>
+                        )}
+                    </div>
+                </ThemeProvider>
+            </AuthLoadingWrapper>
         </React.Fragment>
     );
 });
