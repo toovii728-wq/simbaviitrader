@@ -82,7 +82,7 @@ export const buildAiStrategyXml = (config: AiBotConfig): string => {
         ? afterPurchaseRecovery(basePrediction, recoveryPrediction, takeProfit, stopLoss)
         : afterPurchaseRiskStop(takeProfit, stopLoss);
 
-    const xml = `<xml xmlns="https://developers.google.com/blockly/xml" collection="false" is_dbot="true">
+    const xml = `<xml xmlns="http://www.w3.org/1999/xhtml" collection="false" is_dbot="true">
         ${isOverUnder ? '<variables><variable id="ai_prediction">AI Prediction</variable></variables>' : '<variables></variables>'}
         <block type="trade_definition" x="0" y="0">
             <statement name="TRADE_OPTIONS">
