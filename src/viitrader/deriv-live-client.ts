@@ -172,7 +172,7 @@ export class DerivLiveClient {
 
     private async buyContract(options: {
         symbol: string;
-        contractType: 'DIGITOVER' | 'DIGITUNDER' | 'CALL' | 'PUT';
+        contractType: 'DIGITOVER' | 'DIGITUNDER' | 'DIGITEVEN' | 'DIGITODD' | 'DIGITMATCH' | 'DIGITDIFF' | 'CALL' | 'PUT';
         barrier?: string;
         stake: number;
         currency: string;
