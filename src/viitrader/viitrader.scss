@@ -1472,4 +1472,38 @@ body.viitrader-mode {
         }
 
     }
+
+    .vt-tools-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(26rem, 1fr); gap: 1.4rem; }
+    .vt-analysis-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1.6rem 0; }
+    .vt-analysis-summary > div { padding: 1.2rem; border: 1px solid var(--vt-border); border-radius: 1rem; background: #fafbfd; }
+    .vt-analysis-summary span, .vt-analysis-summary b { display: block; }
+    .vt-analysis-summary span { color: var(--vt-muted); font-size: 1.1rem; }
+    .vt-analysis-summary b { margin-top: .3rem; font-size: 1.8rem; }
+    .vt-analysis-bars { display: grid; gap: .7rem; }
+    .vt-analysis-bar { display: grid; grid-template-columns: 2rem minmax(0,1fr) 4.5rem; gap: .8rem; align-items: center; font-size: 1.15rem; }
+    .vt-analysis-bar > div { height: .9rem; overflow: hidden; border-radius: 2rem; background: #edf0f5; }
+    .vt-analysis-bar i { display: block; height: 100%; border-radius: inherit; background: var(--vt-crimson); }
+    .vt-analysis-bar b { text-align: right; }
+    .vt-ranking-list { display: grid; gap: .6rem; margin-top: 1.4rem; }
+    .vt-ranking-list > div { display: grid; grid-template-columns: 3rem minmax(0,1fr) auto auto; gap: .8rem; align-items: center; padding: .9rem; border: 1px solid var(--vt-border); border-radius: .8rem; }
+    .vt-ranking-position, .vt-ranking-list span { color: var(--vt-muted); }
+    .vt-disclaimer { margin-top: 1.4rem !important; color: var(--vt-muted) !important; font-size: 1.1rem !important; }
+    .vt-scanner-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); gap: 1rem; margin-top: 1.6rem; }
+    .vt-scanner-card { padding: 1.4rem; border: 1px solid var(--vt-border); border-radius: 1.1rem; background: #fff; }
+    .vt-scanner-card h3 { margin: 1rem 0 .4rem; font-size: 1.5rem; }
+    .vt-scanner-card p, .vt-scanner-card small { color: var(--vt-muted); }
+    .vt-scanner-meter { display: flex; justify-content: space-between; margin: 1rem 0; font-size: 1.15rem; }
+    .vt-neutral-pill { padding: .35rem .7rem; border-radius: 2rem; background: #edf0f5; color: var(--vt-muted); font-size: 1rem; font-weight: 700; }
+    .vt-trade-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.2rem; margin: 1.5rem 0; }
+    .vt-market-select-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: .8rem; margin: 1.5rem 0; }
+    .vt-market-select-grid label { display: flex; gap: .9rem; align-items: center; padding: 1rem; border: 1px solid var(--vt-border); border-radius: .9rem; cursor: pointer; }
+    .vt-market-select-grid input { width: 1.6rem; height: 1.6rem; }
+    .vt-market-select-grid b, .vt-market-select-grid small { display: block; }
+    .vt-market-select-grid small { color: var(--vt-muted); }
+    .vt-tutorial-list { display: grid; gap: 1rem; margin-top: 1.5rem; }
+    .vt-tutorial-list article { padding: 1.3rem; border: 1px solid var(--vt-border); border-radius: .9rem; }
+    .vt-tutorial-list p { margin: .4rem 0 0; color: var(--vt-muted); }
+    @media (max-width: 900px) { .vt-tools-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) { .vt-analysis-summary { grid-template-columns: 1fr; } .vt-ranking-list > div { grid-template-columns: 2.5rem minmax(0,1fr) auto; } .vt-ranking-list strong { grid-column: 2 / -1; } }
+
 }
