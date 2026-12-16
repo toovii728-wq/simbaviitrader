@@ -17,7 +17,12 @@ const NAV: Tab[] = ['Dashboard', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Ma
 const FALLBACK: Market[] = [
     { symbol: 'R_10', name: 'Volatility 10 Index' }, { symbol: 'R_25', name: 'Volatility 25 Index' },
     { symbol: 'R_50', name: 'Volatility 50 Index' }, { symbol: 'R_75', name: 'Volatility 75 Index' },
-    { symbol: 'R_100', name: 'Volatility 100 Index' }, { symbol: 'BOOM1000', name: 'Boom 1000 Index' },
+    { symbol: 'R_100', name: 'Volatility 100 Index' },
+    { symbol: '1HZ10V', name: 'Volatility 10 (1s) Index' }, { symbol: '1HZ25V', name: 'Volatility 25 (1s) Index' },
+    { symbol: '1HZ50V', name: 'Volatility 50 (1s) Index' }, { symbol: '1HZ75V', name: 'Volatility 75 (1s) Index' },
+    { symbol: '1HZ100V', name: 'Volatility 100 (1s) Index' }, { symbol: '1HZ150V', name: 'Volatility 150 (1s) Index' },
+    { symbol: '1HZ200V', name: 'Volatility 200 (1s) Index' }, { symbol: '1HZ250V', name: 'Volatility 250 (1s) Index' },
+    { symbol: '1HZ300V', name: 'Volatility 300 (1s) Index' }, { symbol: 'BOOM1000', name: 'Boom 1000 Index' },
     { symbol: 'CRASH1000', name: 'Crash 1000 Index' }, { symbol: 'stpRNG', name: 'Step Index' },
 ];
 
@@ -31,6 +36,7 @@ const FreshTradingWorkspace = observer(() => {
     const [tab, setTab] = useState<Tab>('Dashboard');
     const [quotes, setQuotes] = useState<Record<string, Quote>>({});
     const [digitHistory, setDigitHistory] = useState<Record<string, number[]>>({});
+    const [marketRefresh, setMarketRefresh] = useState(0);
     const [scanMode, setScanMode] = useState<'OVER_UNDER' | 'EVEN_ODD'>('OVER_UNDER');
     const [risk, setRisk] = useState({ takeProfit: '10', stopLoss: '20', stake: '1', durationTicks: '1' });
     const [loadError, setLoadError] = useState('');
@@ -44,7 +50,7 @@ const FreshTradingWorkspace = observer(() => {
             .map((x: any) => ({ symbol: String(x.symbol ?? ''), name: String(x.display_name ?? x.market_display_name ?? x.symbol ?? '') }))
             .filter((x: Market) => x.symbol);
         return live.length ? live : FALLBACK;
-    }, [connectionStatus]);
+    }, [connectionStatus, marketRefresh]);
 
     const login = useCallback(async () => {
         setLoginBusy(true);
@@ -64,6 +70,7 @@ const FreshTradingWorkspace = observer(() => {
         const symbols = markets;
         const subscriptions: Promise<any>[] = [];
         const listener = api_base.api.onMessage()?.subscribe(({ data }: any) => {
+            if (data?.msg_type === 'active_symbols') { setMarketRefresh(value => value + 1); return; }
             if (data?.msg_type !== 'tick' || !data.tick?.symbol) return;
             const tick = data.tick;
             const symbol = String(tick.symbol);
@@ -82,7 +89,7 @@ const FreshTradingWorkspace = observer(() => {
         });
         symbols.forEach(item => {
             const pending = api_base.api?.send({ ticks: item.symbol, subscribe: 1 });
-            if (pending && typeof pending.then === 'function') subscriptions.push(pending);
+            if (pending && typeof pending.then === 'function') subscriptions.push(pending.catch(() => undefined));
         });
         return () => {
             listener?.unsubscribe?.();
