@@ -134,7 +134,7 @@ const AppContent = observer(() => {
         <React.Fragment>
             {PreviewBranding && <Suspense fallback={null}><PreviewBranding uiReady={!is_loading} /></Suspense>}
             <AuthLoadingWrapper>
-                <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
+                <ThemeProvider theme='dark'>
                     <div className='bot-dashboard bot fresh-app-root' data-testid='dt_bot_dashboard'>
                         <FreshTradingWorkspace />
                         {!is_loading && (
