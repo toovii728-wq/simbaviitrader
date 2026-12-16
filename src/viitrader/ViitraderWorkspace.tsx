@@ -1,22 +1,31 @@
+import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DERIV_MARKETS, DerivLiveClient, TickSnapshot } from './deriv-live-client';
-import { getVbotStrategy, Strategy, TradeSide } from './strategies';
+import { useStore } from '@/hooks/useStore';
+import { DERIV_MARKETS, DerivLiveClient, DerivMarket, TickSnapshot } from './deriv-live-client';
+import { getVbotStrategy, Strategy } from './strategies';
 import './viitrader.scss';
 
-type WorkspaceTab =
-    | 'Dashboard'
-    | 'Bulk Trade'
-    | 'Bot Builder'
-    | 'Terminal'
-    | 'Manuals Trade'
-    | 'AI Scanner';
+type WorkspaceTab = 'Dashboard' | 'Dig Bot' | 'Freebot';
 type FreebotSide = 'Higher' | 'Lower';
-type LogEntry = { id: number; time: string; level: string; message: string; data?: unknown };
+type LogEntry = {
+    id: number;
+    time: string;
+    level: 'info' | 'success' | 'warning' | 'error';
+    message: string;
+    data?: unknown;
+};
+type TradeOrder =
+    | { kind: 'digit'; symbol: string; side: 'over' | 'under'; barrier: number; stake: number; duration: number }
+    | { kind: 'higher-lower'; symbol: string; side: FreebotSide; barrier: number; stake: number; duration: number };
+type TradeCycle = {
+    kind: 'dig-bot' | 'freebot';
+    pending: Set<number>;
+    submitting: boolean;
+    failed: boolean;
+    strategy?: Strategy;
+};
 
-const TABS: WorkspaceTab[] = [
-    'Dashboard',
-    'Bot Builder',
-];
+const TABS: WorkspaceTab[] = ['Dashboard', 'Dig Bot', 'Freebot'];
 const DERIV_APP_ID = process.env.NEXT_PUBLIC_DERIV_APP_ID ?? '';
 
 const parseNumber = (value: string, fallback: number) => {
@@ -26,261 +35,291 @@ const parseNumber = (value: string, fallback: number) => {
 
 const formatTime = () => new Date().toLocaleTimeString();
 
-const ViitraderWorkspace = () => {
+const ViitraderWorkspace = observer(() => {
+    const { client } = useStore();
+    const loginId = client?.loginid ?? '';
+    const isLoggedIn = Boolean(client?.is_logged_in && loginId);
+    const sessionToken = isLoggedIn ? client.getToken() : '';
     const [entered, setEntered] = useState(false);
     const [activeTab, setActiveTab] = useState<WorkspaceTab>('Dashboard');
-    const [token, setToken] = useState(() => sessionStorage.getItem('viitrader_api_token') || '');
     const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected' | 'error'>('disconnected');
     const [connectionMessage, setConnectionMessage] = useState('');
     const [authorized, setAuthorized] = useState(false);
     const [accountCurrency, setAccountCurrency] = useState('');
+    const [marketOptions, setMarketOptions] = useState<DerivMarket[]>([...DERIV_MARKETS]);
     const [markets, setMarkets] = useState<Record<string, TickSnapshot>>({});
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [marketFilter, setMarketFilter] = useState('1HZ75V');
-    const [digitPanelOpen, setDigitPanelOpen] = useState(true);
     const [loadedStrategy, setLoadedStrategy] = useState<Strategy | null>(null);
-    const [stake, setStake] = useState('1');
+    const [stake, setStake] = useState('2');
     const [takeProfit, setTakeProfit] = useState('10');
     const [stopLoss, setStopLoss] = useState('10');
     const [running, setRunning] = useState(false);
     const [freebotRunning, setFreebotRunning] = useState(false);
     const [tradeBusy, setTradeBusy] = useState(false);
     const [netProfit, setNetProfit] = useState(0);
-    const [currentStake, setCurrentStake] = useState(1);
-    const [tradeMessage, setTradeMessage] = useState('Connect and authorize a Deriv account to enable live execution.');
-    const [manualSide, setManualSide] = useState<TradeSide>('over');
-    const [manualBarrier, setManualBarrier] = useState('2');
-    const [bulkMarkets, setBulkMarkets] = useState('R_10, R_25');
-    const [watchMessage, setWatchMessage] = useState('Load a Vbot signal to start its live percentage watch.');
+    const [currentStake, setCurrentStake] = useState(2);
+    const [tradeMessage, setTradeMessage] = useState('Log in with Deriv to enable live trade execution.');
+    const [watchMessage, setWatchMessage] = useState('Load a Vbot signal to start monitoring its live digit percentages.');
     const [freebotMarket, setFreebotMarket] = useState('1HZ75V');
-    const [higherDuration, setHigherDuration] = useState('1');
-    const [higherBarrier, setHigherBarrier] = useState('2');
-    const [lowerDuration, setLowerDuration] = useState('1');
-    const [lowerBarrier, setLowerBarrier] = useState('7');
+    const [higherDuration, setHigherDuration] = useState('5');
+    const [higherBarrier, setHigherBarrier] = useState('1');
+    const [lowerDuration, setLowerDuration] = useState('2');
+    const [lowerBarrier, setLowerBarrier] = useState('1');
     const [freebotNextSide, setFreebotNextSide] = useState<FreebotSide>('Higher');
     const clientRef = useRef<DerivLiveClient | null>(null);
     const logIdRef = useRef(0);
-    const tradingRef = useRef(false);
-    const netProfitRef = useRef(netProfit);
-    const settlementWaiterRef = useRef<((settled: boolean) => void) | null>(null);
-    const activeRecoveryRef = useRef<{ symbol: string; barrier: number } | null>(null);
-    const pendingRecoveryRef = useRef<{ symbol: string; barrier: number } | null>(null);
-    const riskSettingsRef = useRef({ netProfit, stake, takeProfit, stopLoss });
+    const cycleRef = useRef<TradeCycle | null>(null);
+    const pendingRecoveryRef = useRef<Strategy | null>(null);
+    const netProfitRef = useRef(0);
+    const currentStakeRef = useRef(2);
+    const stakeRef = useRef(stake);
+    const accountCurrencyRef = useRef('');
+    const riskSettingsRef = useRef({ takeProfit, stopLoss });
     const excludedMarketsRef = useRef(new Set<string>());
-    const previousWatchPercentRef = useRef<number | null>(null);
-    const previousQuoteRef = useRef<Record<string, number>>({});
+    const previousWatchPercentRef = useRef<Record<string, number[]>>({});
+    const lastAuthorizedLoginRef = useRef('');
     const marketStateRef = useRef(markets);
     marketStateRef.current = markets;
     netProfitRef.current = netProfit;
-    riskSettingsRef.current = { netProfit, stake, takeProfit, stopLoss };
-    const addLog = useCallback((level: string, message: string, data?: unknown) => {
+    currentStakeRef.current = currentStake;
+    stakeRef.current = stake;
+    accountCurrencyRef.current = accountCurrency;
+    riskSettingsRef.current = { takeProfit, stopLoss };
+
+    const addLog = useCallback((level: LogEntry['level'], message: string, data?: unknown) => {
         const entry = { id: ++logIdRef.current, time: formatTime(), level, message, data };
         setLogs(current => [entry, ...current].slice(0, 250));
     }, []);
 
+    const finishCycle = useCallback(() => {
+        const cycle = cycleRef.current;
+        if (!cycle || cycle.submitting || cycle.pending.size > 0) return;
+        cycleRef.current = null;
+        setTradeBusy(false);
+        if (cycle.failed) {
+            setTradeMessage('A contract in the last cycle could not be placed. Review the trade log before restarting.');
+        }
+    }, []);
+
     const connect = useCallback(async () => {
-        clientRef.current?.disconnect();
-        setAuthorized(false);
-        setMarkets({});
-        const client = new DerivLiveClient(DERIV_APP_ID, {
-            onStatus: (status, detail) => {
-                setConnection(status);
-                setConnectionMessage(detail ?? '');
-            },
-            onTick: snapshot => {
-                const previousQuote = previousQuoteRef.current[snapshot.symbol];
-                previousQuoteRef.current[snapshot.symbol] = snapshot.quote;
-                setMarkets(current => {
-                    const previous = current[snapshot.symbol];
-                    const movedUp = previousQuote !== undefined && snapshot.quote > previousQuote;
-                    const movedDown = previousQuote !== undefined && snapshot.quote < previousQuote;
-                    const rises = [...(previous?.rises ?? []), ...(movedUp ? [1] : movedDown ? [0] : [])].slice(-100);
-                    return { ...current, [snapshot.symbol]: { ...snapshot, rises } };
-                });
-            },
-            onLog: (level, message, data) => addLog(level, message, data),
-            onContractUpdate: contract => {
-                const isFinished = contract.is_sold === 1 || (contract.status && contract.status !== 'open');
-                if (!isFinished || !tradingRef.current) return;
-                const profit = Number(contract.profit ?? 0);
-                netProfitRef.current += profit;
-                setNetProfit(netProfitRef.current);
-                setCurrentStake(current => (profit < 0 ? current * 2 : parseNumber(riskSettingsRef.current.stake, 1)));
-                if (activeRecoveryRef.current) {
-                    if (profit < 0) pendingRecoveryRef.current = activeRecoveryRef.current;
-                    else pendingRecoveryRef.current = null;
-                }
-                setTradeMessage(`Contract ${contract.contract_id ?? ''} settled with ${profit >= 0 ? 'profit' : 'loss'} ${profit.toFixed(2)}.`);
-                addLog(profit >= 0 ? 'success' : 'warning', 'Live contract settled.', {
-                    contractId: contract.contract_id,
-                    profit,
-                });
-                tradingRef.current = false;
-                setTradeBusy(false);
-                settlementWaiterRef.current?.(true);
-                settlementWaiterRef.current = null;
-                const nextTotal = netProfitRef.current;
-                if (nextTotal >= parseNumber(riskSettingsRef.current.takeProfit, 10)) {
-                    setRunning(false);
-                    setFreebotRunning(false);
-                    setTradeMessage('Take-profit limit reached. Live execution has stopped.');
-                } else if (nextTotal <= -Math.abs(parseNumber(riskSettingsRef.current.stopLoss, 10))) {
-                    setRunning(false);
-                    setFreebotRunning(false);
-                    setTradeMessage('Stop-loss limit reached. Live execution has stopped.');
-                }
-            },
-        });
-        clientRef.current = client;
+        if (!clientRef.current) {
+            let liveClient: DerivLiveClient;
+            liveClient = new DerivLiveClient(DERIV_APP_ID, {
+                onStatus: (status, detail) => {
+                    if (clientRef.current !== liveClient) return;
+                    setConnection(status);
+                    setConnectionMessage(detail ?? '');
+                },
+                onMarkets: liveMarkets => {
+                    if (clientRef.current !== liveClient) return;
+                    setMarketOptions(liveMarkets);
+                },
+                onTick: snapshot => {
+                    if (clientRef.current !== liveClient) return;
+                    setMarkets(current => ({ ...current, [snapshot.symbol]: snapshot }));
+                },
+                onLog: (level, message, data) => {
+                    if (clientRef.current === liveClient) addLog(level, message, data);
+                },
+                onContractPurchased: contractId => {
+                    if (clientRef.current !== liveClient) return;
+                    cycleRef.current?.pending.add(contractId);
+                    addLog('info', 'A live contract was purchased.', { contractId });
+                },
+                onContractUpdate: contract => {
+                    if (clientRef.current !== liveClient) return;
+                    const isFinished = contract.is_sold === 1 || (contract.status && contract.status !== 'open');
+                    const cycle = cycleRef.current;
+                    const contractId = Number(contract.contract_id);
+                    if (!isFinished || !cycle || !cycle.pending.delete(contractId)) return;
+
+                    const profit = Number(contract.profit ?? 0);
+                    netProfitRef.current += profit;
+                    setNetProfit(netProfitRef.current);
+                    if (cycle.kind === 'dig-bot') {
+                        currentStakeRef.current =
+                            profit < 0 ? currentStakeRef.current * 2 : parseNumber(stakeRef.current, 2);
+                        setCurrentStake(currentStakeRef.current);
+                        pendingRecoveryRef.current =
+                            profit < 0 ? cycle.strategy ?? pendingRecoveryRef.current : null;
+                    }
+                    addLog(profit >= 0 ? 'success' : 'warning', 'Live contract settled.', {
+                        contractId,
+                        profit,
+                        sessionProfit: netProfitRef.current,
+                    });
+                    setTradeMessage(
+                        `Contract ${contractId} settled with ${profit >= 0 ? 'profit' : 'loss'} ${profit.toFixed(2)} ${accountCurrencyRef.current}.`
+                    );
+
+                    const takeProfitLimit = parseNumber(riskSettingsRef.current.takeProfit, 10);
+                    const stopLossLimit = Math.abs(parseNumber(riskSettingsRef.current.stopLoss, 10));
+                    if (netProfitRef.current >= takeProfitLimit || netProfitRef.current <= -stopLossLimit) {
+                        setRunning(false);
+                        setFreebotRunning(false);
+                        setTradeMessage(
+                            netProfitRef.current >= takeProfitLimit
+                                ? 'Take-profit limit reached. New live entries have stopped.'
+                                : 'Stop-loss limit reached. New live entries have stopped.'
+                        );
+                        addLog('warning', 'A configured session risk limit was reached. New entries are stopped.');
+                    }
+                    finishCycle();
+                },
+            });
+            clientRef.current = liveClient;
+        }
+
         try {
-            await client.connect();
+            await clientRef.current.connect();
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unable to connect to Deriv.';
             setConnection('error');
             setConnectionMessage(message);
             addLog('error', message);
+            throw error;
         }
-    }, [addLog]);
-
-    useEffect(() => {
-        void connect();
-        return () => clientRef.current?.disconnect();
-    }, [connect]);
+    }, [addLog, finishCycle]);
 
     useEffect(() => {
         document.body.classList.add('viitrader-mode');
-        return () => document.body.classList.remove('viitrader-mode');
-    }, []);
+        void connect().catch(() => undefined);
+        return () => {
+            clientRef.current?.disconnect();
+            clientRef.current = null;
+            document.body.classList.remove('viitrader-mode');
+        };
+    }, [connect]);
 
-    const selectedMarket = markets[marketFilter];
-    const availableMarkets = useMemo(() => new Set<string>(DERIV_MARKETS.map(market => market.symbol)), []);
+    useEffect(() => {
+        let cancelled = false;
+        const authorizeAccount = async () => {
+            if (!isLoggedIn) {
+                setAuthorized(false);
+                setAccountCurrency('');
+                accountCurrencyRef.current = '';
+                setTradeMessage('Log in with Deriv to enable live trade execution.');
+                setRunning(false);
+                setFreebotRunning(false);
+                if (lastAuthorizedLoginRef.current) {
+                    clientRef.current?.disconnect();
+                    clientRef.current = null;
+                    lastAuthorizedLoginRef.current = '';
+                    cycleRef.current = null;
+                    setTradeBusy(false);
+                    void connect().catch(() => undefined);
+                }
+                return;
+            }
+
+            if (!sessionToken) {
+                setAuthorized(false);
+                setTradeMessage('The active Deriv session has no available authorization. Log in again to trade.');
+                addLog('warning', 'The active Deriv account token is not available in the template session.');
+                return;
+            }
+
+            if (lastAuthorizedLoginRef.current && lastAuthorizedLoginRef.current !== loginId) {
+                setRunning(false);
+                setFreebotRunning(false);
+                setAuthorized(false);
+                cycleRef.current = null;
+                setTradeBusy(false);
+                clientRef.current?.disconnect();
+                clientRef.current = null;
+            }
+
+            try {
+                await connect();
+                if (cancelled || !clientRef.current) return;
+                const currency = await clientRef.current.authorize(sessionToken);
+                if (cancelled) return;
+                lastAuthorizedLoginRef.current = loginId;
+                accountCurrencyRef.current = currency;
+                setAccountCurrency(currency);
+                setAuthorized(true);
+                setTradeMessage(`Deriv account ${loginId} is connected in ${currency}. Live execution is available.`);
+            } catch (error) {
+                if (cancelled) return;
+                const message = error instanceof Error ? error.message : 'Deriv account authorization failed.';
+                setAuthorized(false);
+                setTradeMessage(message);
+                addLog('error', message);
+            }
+        };
+
+        void authorizeAccount();
+        return () => {
+            cancelled = true;
+        };
+    }, [addLog, connect, isLoggedIn, loginId, sessionToken]);
+
+    const availableMarkets = useMemo(() => new Set<string>(marketOptions.map(market => market.symbol)), [marketOptions]);
     const vbotOpportunities = useMemo(
         () =>
             Object.values(markets)
-                .filter(snapshot => snapshot.tickCount >= 10)
+                .filter(snapshot => snapshot.tickCount >= 100)
                 .map(getVbotStrategy)
                 .filter((strategy): strategy is Strategy => Boolean(strategy)),
         [markets]
     );
 
-    const authorize = async () => {
-        if (!token.trim()) {
-            setTradeMessage('Enter your Deriv API token before authorizing.');
-            return;
-        }
-        try {
-            if (connection !== 'connected') await connect();
-            if (!clientRef.current) throw new Error('The Deriv connection is not ready.');
-            const currency = await clientRef.current.authorize(token.trim());
-            sessionStorage.setItem('viitrader_api_token', token.trim());
-            setAccountCurrency(currency);
-            setAuthorized(true);
-            setTradeMessage(`Account authorized in ${currency}. Live execution is available.`);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Authorization failed.';
-            setAuthorized(false);
-            setTradeMessage(message);
-            addLog('error', message);
-        }
-    };
-
-    const executeTrade = useCallback(
-        async (
-            symbol: string,
-            side: TradeSide,
-            barrier: number,
-            amount = currentStake,
-            recoveryBarrier?: number,
-            duration = 1,
-            contractKind: 'digit' | 'higher-lower' = 'digit'
-        ) => {
-            if (!authorized || !clientRef.current) {
-                setTradeMessage('Authorize your Deriv account before placing live trades.');
-                return false;
-            }
-            if (tradingRef.current) {
-                setTradeMessage('A contract is already open. Wait for it to settle before placing another.');
-                return false;
-            }
-            const safeStake = Number(amount);
-            if (!Number.isFinite(safeStake) || safeStake <= 0) {
-                setTradeMessage('Enter a valid stake greater than zero.');
-                addLog('error', 'Trade rejected because the stake must be a positive number.');
-                return false;
-            }
-            if (
-                !Number.isFinite(barrier) ||
-                (contractKind === 'digit' && (!Number.isInteger(barrier) || barrier < 0 || barrier > 9)) ||
-                (contractKind === 'higher-lower' && barrier <= 0)
-            ) {
-                setTradeMessage(
-                    contractKind === 'digit'
-                        ? 'Enter a whole-number barrier from 0 to 9.'
-                        : 'Enter a Higher/Lower barrier offset greater than zero.'
-                );
-                addLog(
-                    'error',
-                    contractKind === 'digit'
-                        ? 'Trade rejected because the barrier must be a digit from 0 to 9.'
-                        : 'Trade rejected because the Higher/Lower barrier offset must be greater than zero.'
-                );
-                return false;
-            }
-            if (!Number.isInteger(duration) || duration < 1) {
-                setTradeMessage('Contract duration must be a whole number of ticks greater than zero.');
-                addLog('error', 'Trade rejected because the duration must be a positive whole number of ticks.');
-                return false;
-            }
-            tradingRef.current = true;
+    const placeOrders = useCallback(
+        (kind: TradeCycle['kind'], orders: TradeOrder[], strategy?: Strategy) => {
+            if (cycleRef.current || !authorized || !clientRef.current) return;
+            const cycle: TradeCycle = { kind, pending: new Set(), submitting: true, failed: false, strategy };
+            cycleRef.current = cycle;
             setTradeBusy(true);
-            activeRecoveryRef.current =
-                typeof recoveryBarrier === 'number' ? { symbol, barrier: recoveryBarrier } : null;
-            const settled = new Promise<boolean>(resolve => {
-                settlementWaiterRef.current = resolve;
-            });
-            setTradeMessage(`Requesting a live ${side.toUpperCase()} ${barrier} contract on ${symbol}...`);
-            try {
-                if (contractKind === 'higher-lower') {
-                    await clientRef.current.buyHigherLowerContract({
-                        symbol,
-                        direction: side === 'over' ? 'Higher' : 'Lower',
-                        barrierOffset: barrier,
-                        stake: safeStake,
-                        currency: accountCurrency,
-                        duration,
-                    });
-                } else {
-                    await clientRef.current.buyDigitContract({
-                        symbol,
-                        contractType: side === 'over' ? 'DIGITOVER' : 'DIGITUNDER',
-                        barrier,
-                        stake: safeStake,
-                        currency: accountCurrency,
-                        duration,
-                    });
+            const currency = accountCurrencyRef.current;
+            const liveClient = clientRef.current;
+            const submissions = orders.map(order =>
+                (order.kind === 'digit'
+                    ? liveClient.buyDigitContract({
+                          symbol: order.symbol,
+                          contractType: order.side === 'over' ? 'DIGITOVER' : 'DIGITUNDER',
+                          barrier: order.barrier,
+                          stake: order.stake,
+                          currency,
+                          duration: order.duration,
+                      })
+                    : liveClient.buyHigherLowerContract({
+                          symbol: order.symbol,
+                          direction: order.side,
+                          barrierOffset: order.barrier,
+                          stake: order.stake,
+                          currency,
+                          duration: order.duration,
+                      })
+                ).catch(error => {
+                    cycle.failed = true;
+                    const message = error instanceof Error ? error.message : 'The trade request failed.';
+                    addLog('error', message, { symbol: order.symbol, side: order.side });
+                    return null;
+                })
+            );
+            void Promise.all(submissions).then(() => {
+                cycle.submitting = false;
+                if (cycle.failed) {
+                    setRunning(false);
+                    setFreebotRunning(false);
                 }
-                return await settled;
-            } catch (error) {
-                const message = error instanceof Error ? error.message : 'The trade request failed.';
-                setTradeMessage(message);
-                addLog('error', message);
-                tradingRef.current = false;
-                setTradeBusy(false);
-                activeRecoveryRef.current = null;
-                settlementWaiterRef.current?.(false);
-                settlementWaiterRef.current = null;
-                return false;
-            }
+                finishCycle();
+            });
         },
-        [accountCurrency, addLog, authorized, currentStake]
+        [addLog, authorized, finishCycle]
     );
 
     useEffect(() => {
-        if (!running || !authorized || tradingRef.current) return;
-        if (netProfit >= parseNumber(takeProfit, 10) || netProfit <= -Math.abs(parseNumber(stopLoss, 10))) {
+        if (!running || !authorized || cycleRef.current) return;
+        if (
+            netProfit >= parseNumber(takeProfit, 10) ||
+            netProfit <= -Math.abs(parseNumber(stopLoss, 10))
+        ) {
             setRunning(false);
             return;
         }
+
         const candidates = Object.values(marketStateRef.current)
             .filter(snapshot => snapshot.tickCount >= 100)
             .filter(snapshot => !excludedMarketsRef.current.has(snapshot.symbol))
@@ -290,63 +329,76 @@ const ViitraderWorkspace = () => {
         const signal = recovery
             ? candidates.find(candidate => candidate.symbol === recovery.symbol)
             : loadedStrategy
-              ? candidates.find(candidate => candidate.symbol === loadedStrategy.symbol)
-              : candidates[0];
+            ? candidates.find(candidate => candidate.symbol === loadedStrategy.symbol)
+            : candidates[0];
         if (!signal) {
-            if (recovery && !candidates.some(candidate => candidate.symbol === recovery.symbol)) {
-                pendingRecoveryRef.current = null;
-            }
-            setTradeMessage('Vbot is scanning live markets for a qualifying setup.');
+            setTradeMessage('Dig Bot is scanning live Volatility markets for a qualifying setup.');
             return;
         }
-        const stakeLimit = Math.abs(parseNumber(stopLoss, 10)) + Math.max(netProfit, 0);
+
+        const stakeLimit = Math.max(0, Math.abs(parseNumber(stopLoss, 10)) + netProfit);
         if (currentStake > stakeLimit) {
             setRunning(false);
-            setTradeMessage('The next Martingale stake would exceed the configured stop-loss. Execution stopped.');
+            setTradeMessage('The next Martingale stake would exceed the configured stop-loss. Dig Bot has stopped.');
             return;
         }
-        void executeTrade(signal.symbol, signal.side, recovery?.barrier ?? signal.barrier, currentStake, signal.recoveryBarrier);
-    }, [currentStake, executeTrade, loadedStrategy, netProfit, running, stopLoss, takeProfit, markets]);
+        setTradeMessage(
+            `Dig Bot is placing ${signal.side === 'over' ? 'Over 2' : 'Under 7'} on ${signal.symbol}; entry digit ${signal.entryDigit}.`
+        );
+        placeOrders('dig-bot', [
+            {
+                kind: 'digit',
+                symbol: signal.symbol,
+                side: signal.side,
+                barrier: recovery?.symbol === signal.symbol ? signal.recoveryBarrier : signal.barrier,
+                stake: currentStake,
+                duration: 1,
+            },
+        ], signal);
+    }, [
+        authorized,
+        currentStake,
+        loadedStrategy,
+        markets,
+        netProfit,
+        placeOrders,
+        running,
+        stopLoss,
+        takeProfit,
+    ]);
 
     useEffect(() => {
-        if (!freebotRunning || !authorized || tradingRef.current) return;
-        if (netProfit >= parseNumber(takeProfit, 10) || netProfit <= -Math.abs(parseNumber(stopLoss, 10))) {
+        if (!freebotRunning || !authorized || cycleRef.current) return;
+        if (
+            netProfit >= parseNumber(takeProfit, 10) ||
+            netProfit <= -Math.abs(parseNumber(stopLoss, 10))
+        ) {
             setFreebotRunning(false);
             return;
         }
+        if (!marketStateRef.current[freebotMarket]?.tickCount) return;
 
-        const snapshot = marketStateRef.current[freebotMarket];
-        if (!snapshot?.tickCount) return;
-
-        const side = freebotNextSide;
-        const duration = parseNumber(side === 'Higher' ? higherDuration : lowerDuration, 0);
-        const barrier = parseNumber(side === 'Higher' ? higherBarrier : lowerBarrier, -1);
-        const nextSide: FreebotSide = side === 'Higher' ? 'Lower' : 'Higher';
-        addLog('warning', `Freebot submitted ${side} on ${freebotMarket}.`, {
+        const firstSide = freebotNextSide;
+        const secondSide: FreebotSide = firstSide === 'Higher' ? 'Lower' : 'Higher';
+        const orders: TradeOrder[] = [firstSide, secondSide].map(side => ({
+            kind: 'higher-lower',
+            symbol: freebotMarket,
             side,
-            duration,
-            barrier,
+            barrier: parseNumber(side === 'Higher' ? higherBarrier : lowerBarrier, 0),
             stake: parseNumber(stake, 0),
+            duration: parseNumber(side === 'Higher' ? higherDuration : lowerDuration, 0),
+        }));
+        setFreebotNextSide(secondSide);
+        setTradeMessage(`Freebot is submitting Higher and Lower contracts together on ${freebotMarket}.`);
+        addLog('warning', 'Freebot is submitting a simultaneous Higher/Lower pair.', {
+            symbol: freebotMarket,
+            stake: parseNumber(stake, 0),
+            contracts: orders.map(({ side, barrier, duration }) => ({ side, barrier, duration })),
         });
-        setFreebotNextSide(nextSide);
-        void executeTrade(
-            freebotMarket,
-            side === 'Higher' ? 'over' : 'under',
-            barrier,
-            parseNumber(stake, 0),
-            undefined,
-            duration,
-            'higher-lower'
-        ).then(settled => {
-            if (!settled) {
-                setFreebotNextSide(side);
-                setFreebotRunning(false);
-            }
-        });
+        placeOrders('freebot', orders);
     }, [
         addLog,
         authorized,
-        executeTrade,
         freebotMarket,
         freebotNextSide,
         freebotRunning,
@@ -355,96 +407,109 @@ const ViitraderWorkspace = () => {
         lowerBarrier,
         lowerDuration,
         netProfit,
+        placeOrders,
         stake,
         stopLoss,
         takeProfit,
+        markets,
     ]);
 
     useEffect(() => {
         if (!loadedStrategy) return;
         const snapshot = markets[loadedStrategy.symbol];
         if (!snapshot?.tickCount) return;
-        const digits = loadedStrategy.side === 'over' ? [0, 1, 2] : [7, 8, 9];
-        const highestTargetPercent = Math.max(...digits.map(digit => snapshot.percentages[digit] ?? 0));
-        const isRising = previousWatchPercentRef.current !== null && highestTargetPercent > previousWatchPercentRef.current;
-        previousWatchPercentRef.current = highestTargetPercent;
-        if (highestTargetPercent >= 9.8 || isRising) {
+        const targetDigits = loadedStrategy.side === 'over' ? [0, 1, 2] : [7, 8, 9];
+        const currentPercentages = snapshot.percentages;
+        const previousPercentages = previousWatchPercentRef.current[loadedStrategy.symbol];
+        const risingDigits = previousPercentages
+            ? targetDigits.filter(digit => currentPercentages[digit] > previousPercentages[digit])
+            : [];
+        previousWatchPercentRef.current[loadedStrategy.symbol] = [...currentPercentages];
+        const breachedDigits = targetDigits.filter(digit => currentPercentages[digit] >= 9.8);
+
+        if (risingDigits.length || breachedDigits.length) {
+            const reason = breachedDigits.length
+                ? `digit ${breachedDigits.join(', ')} reached or exceeded 9.8%`
+                : `digit ${risingDigits.join(', ')} started rising`;
             setWatchMessage(
-                `Exit ${loadedStrategy.symbol}: a target digit percentage is rising (${highestTargetPercent.toFixed(1)}%). Vbot is excluding this market and searching others.`
+                `Exit ${loadedStrategy.symbol}: ${reason}. Dig Bot has excluded this market and is searching other live markets.`
             );
             excludedMarketsRef.current.add(loadedStrategy.symbol);
             if (pendingRecoveryRef.current?.symbol === loadedStrategy.symbol) pendingRecoveryRef.current = null;
             setLoadedStrategy(null);
-            setTradeMessage(`Vbot paused entries on ${loadedStrategy.symbol} and resumed scanning other markets.`);
-        } else {
-            setWatchMessage(
-                `${loadedStrategy.symbol} remains below the 9.8% watch threshold (${highestTargetPercent.toFixed(1)}%). Watching live ticks.`
-            );
+            setTradeMessage(`Dig Bot stopped new entries on ${loadedStrategy.symbol} and resumed scanning.`);
+            addLog('warning', `Dig Bot market watch alert: ${reason}.`, { symbol: loadedStrategy.symbol });
+            return;
         }
-    }, [loadedStrategy, markets]);
 
-    const selectTab = (tab: WorkspaceTab) => {
-        setActiveTab(tab);
-    };
+        const highestPercent = Math.max(...targetDigits.map(digit => currentPercentages[digit]));
+        setWatchMessage(
+            `${loadedStrategy.symbol} remains below 9.8% with no rising target digit (${highestPercent.toFixed(1)}%). Dig Bot is monitoring live ticks.`
+        );
+    }, [addLog, loadedStrategy, markets]);
 
     const loadVbotConfig = (strategy: Strategy) => {
         excludedMarketsRef.current.delete(strategy.symbol);
         pendingRecoveryRef.current = null;
         setLoadedStrategy(strategy);
         setMarketFilter(strategy.symbol);
-        previousWatchPercentRef.current = null;
-        setWatchMessage(`Monitoring ${strategy.symbol} as soon as its live tick stream updates.`);
-        setTradeMessage('Vbot JSON configuration loaded. Authorize your account before selecting Run.');
-        addLog('success', 'Vbot configuration loaded into Bot Builder.', strategy);
-    };
-
-    const downloadVbotJson = (strategy: Strategy) => {
+        previousWatchPercentRef.current[strategy.symbol] = [];
         const config = {
             engine: 'Viitrader Vbot',
             market: strategy.symbol,
-            contract: strategy.side === 'over' ? `DIGITOVER ${strategy.barrier}` : `DIGITUNDER ${strategy.barrier}`,
-            recoveryContract:
-                strategy.side === 'over' ? `DIGITOVER ${strategy.recoveryBarrier}` : `DIGITUNDER ${strategy.recoveryBarrier}`,
-            entryDigit: strategy.entryDigit,
+            contract: strategy.side === 'over' ? 'Over 2' : 'Under 7',
+            recovery: strategy.side === 'over' ? 'Over 3' : 'Under 6',
+            entryPoint: strategy.entryDigit,
             thresholdPercent: 9.8,
             martingaleMultiplier: 2,
             takeProfit: parseNumber(takeProfit, 10),
             stopLoss: parseNumber(stopLoss, 10),
         };
-        const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = `viitrader-vbot-${strategy.symbol.toLowerCase()}.json`;
-        anchor.click();
-        URL.revokeObjectURL(url);
+        setWatchMessage(`Monitoring ${strategy.symbol} live for rising target percentages or a 9.8% threshold breach.`);
+        setTradeMessage('Vbot JSON configuration loaded to Dig Bot. Select Run to start live execution.');
+        addLog('success', 'Vbot JSON configuration loaded to Dig Bot.', config);
     };
 
-    const startVbot = () => {
+    const startDigBot = () => {
         if (!loadedStrategy) {
-            setTradeMessage('Load a Vbot signal before starting execution.');
+            setTradeMessage('Load a Vbot signal to Dig Bot before selecting Run.');
+            return;
+        }
+        if (freebotRunning) {
+            setTradeMessage('Stop Freebot before starting Dig Bot.');
             return;
         }
         if (!authorized) {
-            setTradeMessage('Authorize your Deriv account before starting live Vbot execution.');
+            setTradeMessage('Log in with Deriv before starting live Dig Bot execution.');
             return;
         }
-        if (parseNumber(takeProfit, 0) <= 0 || parseNumber(stopLoss, 0) <= 0) {
-            setTradeMessage('Set positive Take Profit and Stop Loss values before running.');
+        if (parseNumber(stake, 0) <= 0 || parseNumber(takeProfit, 0) <= 0 || parseNumber(stopLoss, 0) <= 0) {
+            setTradeMessage('Enter a positive stake, Take Profit, and Stop Loss before running.');
             return;
         }
         setRunning(true);
-        setTradeMessage('Vbot live execution is running with Martingale x2 and configured risk limits.');
-        addLog('warning', 'Vbot live execution started by the user. Trades will use the authorized Deriv account.');
+        setFreebotRunning(false);
+        pendingRecoveryRef.current = null;
+        setNetProfit(0);
+        netProfitRef.current = 0;
+        setCurrentStake(parseNumber(stake, 2));
+        currentStakeRef.current = parseNumber(stake, 2);
+        setTradeMessage('Dig Bot live execution is running with Martingale x2 and configured risk limits.');
+        addLog('warning', 'Dig Bot live execution started by the user.');
     };
 
     const startFreebot = () => {
-        const selectedDuration =
-            freebotNextSide === 'Higher' ? Number(higherDuration) : Number(lowerDuration);
+        const tradeStake = Number(stake);
+        const higherTicks = Number(higherDuration);
+        const lowerTicks = Number(lowerDuration);
         const higherOffset = Number(higherBarrier);
         const lowerOffset = Number(lowerBarrier);
-        const tradeStake = Number(stake);
         if (!authorized) {
-            setTradeMessage('Authorize your Deriv API token before starting Freebot.');
+            setTradeMessage('Log in with Deriv before starting Freebot.');
+            return;
+        }
+        if (running) {
+            setTradeMessage('Stop Dig Bot before starting Freebot.');
             return;
         }
         if (!availableMarkets.has(freebotMarket)) {
@@ -455,258 +520,276 @@ const ViitraderWorkspace = () => {
             setTradeMessage('Enter a stake per trade greater than zero.');
             return;
         }
-        if (
-            !Number.isInteger(selectedDuration) ||
-            selectedDuration < 1 ||
-            !Number.isInteger(Number(higherDuration)) ||
-            Number(higherDuration) < 1 ||
-            !Number.isInteger(Number(lowerDuration)) ||
-            Number(lowerDuration) < 1
-        ) {
+        if (!Number.isInteger(higherTicks) || higherTicks < 1 || !Number.isInteger(lowerTicks) || lowerTicks < 1) {
             setTradeMessage('Higher and Lower durations must be whole numbers of ticks greater than zero.');
             return;
         }
-        if (
-            !Number.isFinite(higherOffset) ||
-            higherOffset <= 0 ||
-            !Number.isFinite(lowerOffset) ||
-            lowerOffset <= 0
-        ) {
+        if (!Number.isFinite(higherOffset) || higherOffset <= 0 || !Number.isFinite(lowerOffset) || lowerOffset <= 0) {
             setTradeMessage('Higher and Lower barrier offsets must be greater than zero.');
             return;
         }
         if (parseNumber(takeProfit, 0) <= 0 || parseNumber(stopLoss, 0) <= 0) {
-            setTradeMessage('Set positive Take Profit and Stop Loss values before running.');
+            setTradeMessage('Enter positive Take Profit and Stop Loss values before running.');
             return;
         }
+        setNetProfit(0);
+        netProfitRef.current = 0;
+        pendingRecoveryRef.current = null;
+        currentStakeRef.current = Number(stake);
+        setCurrentStake(Number(stake));
         setFreebotRunning(true);
-        setTradeMessage(`Freebot is running on ${freebotMarket}; next entry is ${freebotNextSide}.`);
-        addLog('warning', 'Freebot Higher/Lower (Both) execution started by the user.', {
+        setTradeMessage(`Freebot is ready to start with a simultaneous Higher and Lower pair on ${freebotMarket}.`);
+        addLog('warning', 'Freebot dual-entry execution started by the user.', {
             symbol: freebotMarket,
-            nextSide: freebotNextSide,
             stake: tradeStake,
         });
     };
 
     const stopFreebot = () => {
         setFreebotRunning(false);
-        setTradeMessage('Freebot has been stopped. Any open contract will continue to settlement.');
-        addLog('info', 'Freebot execution stopped by the user.');
+        setTradeMessage('Freebot has stopped. Any open contracts will continue to settlement.');
+        addLog('info', 'Freebot stopped by the user. Open contracts will settle normally.');
     };
 
-    const marketLabel = DERIV_MARKETS.find(market => market.symbol === marketFilter)?.label ?? marketFilter;
+    const stopDigBot = () => {
+        setRunning(false);
+        setTradeMessage('Dig Bot has stopped. Any open contract will continue to settlement.');
+        addLog('info', 'Dig Bot stopped by the user. The open contract will settle normally.');
+    };
+
+    const marketLabel = marketOptions.find(market => market.symbol === marketFilter)?.label ?? marketFilter;
+    const selectedMarket = markets[marketFilter];
 
     const DigitAnalysis = ({ snapshot }: { snapshot?: TickSnapshot }) => {
         const digits = snapshot?.digits ?? [];
         const counts = snapshot?.counts ?? Array(10).fill(0);
         const percentages = snapshot?.percentages ?? Array(10).fill(0);
-        const even = digits.filter(digit => digit % 2 === 0).length;
-        const odd = digits.length - even;
-        const rise = snapshot?.rises?.filter(value => value === 1).length ?? 0;
-        const fall = snapshot?.rises?.filter(value => value === 0).length ?? 0;
-        const over = digits.filter(digit => digit >= 5).length;
-        const under = digits.length - over;
-        const Metric = ({ label, left, right, color }: { label: string; left: number; right: number; color: string }) => {
-            const total = left + right;
-            const leftPercent = total ? (left / total) * 100 : 50;
-            return (
-                <div className='vt-metric'>
-                    <div className='vt-metric__title'><span>{label}</span><span>{leftPercent.toFixed(0)}% / {(100 - leftPercent).toFixed(0)}%</span></div>
-                    <div className='vt-metric__bar'><span style={{ width: `${leftPercent}%`, background: color }} /></div>
-                    <div className='vt-metric__labels'><span>{label === 'Even / Odd' ? 'Even' : label === 'Rise / Fall' ? 'Rise' : 'Under 5'}</span><span>{label === 'Even / Odd' ? 'Odd' : label === 'Rise / Fall' ? 'Fall' : 'Over 4'}</span></div>
-                </div>
-            );
-        };
         return (
             <section className='vt-card vt-digit-analysis'>
-                <div className='vt-card__heading'><div><span className='vt-eyebrow'>LIVE ANALYSIS</span><h2>Digit Distribution</h2></div><span className='vt-live-label'><i /> {snapshot ? 'Live' : 'Waiting for ticks'}</span></div>
+                <div className='vt-card__heading'>
+                    <div><span className='vt-eyebrow'>LIVE ANALYSIS</span><h2>Digit Distribution</h2></div>
+                    <span className='vt-live-label'><i />{snapshot ? 'Live' : 'Waiting for ticks'}</span>
+                </div>
                 <div className='vt-analysis-meta'><span>{marketLabel}</span><span>{snapshot?.tickCount ?? 0} / 100 ticks</span></div>
-                <div className='vt-current-tick'><div><span className='vt-eyebrow'>CURRENT TICK</span><strong>{snapshot ? snapshot.quote.toFixed(snapshot.pipSize) : '—'}</strong></div><div className='vt-last-digit'><span>LAST DIGIT</span><strong>{snapshot?.lastDigit ?? '—'}</strong><b>▲</b></div></div>
+                <div className='vt-current-tick'>
+                    <div><span className='vt-eyebrow'>CURRENT TICK</span><strong>{snapshot ? snapshot.quote.toFixed(snapshot.pipSize) : '—'}</strong></div>
+                    <div className='vt-last-digit'><span>LAST DIGIT</span><strong>{snapshot?.lastDigit ?? '—'}</strong><b>▲</b></div>
+                </div>
                 <div className='vt-digit-grid'>{Array.from({ length: 10 }, (_, digit) => (
                     <div key={digit} className={`vt-digit-ring ${snapshot?.lastDigit === digit ? 'is-current' : ''}`}>
                         <div className='vt-digit-ring__circle'><strong>{digit}</strong><span>{percentages[digit].toFixed(1)}%</span></div>
                         <small>{counts[digit]} ticks</small>
                     </div>
                 ))}</div>
-                <div className='vt-recent-digits'><span>RECENT DIGITS</span><div>{digits.slice(-20).reverse().map((digit, index) => <b key={`${index}-${digit}`} className={index === 0 ? 'is-latest' : ''}>{digit}</b>)}</div></div>
-                <div className='vt-metrics'>
-                    {Metric({ label: 'Even / Odd', left: even, right: odd, color: '#16a36a' })}
-                    {Metric({ label: 'Rise / Fall', left: rise, right: fall, color: '#16a36a' })}
-                    {Metric({ label: 'Over / Under', left: under, right: over, color: '#d86247' })}
+                <div className='vt-recent-digits'>
+                    <span>RECENT DIGITS</span>
+                    <div>{digits.slice(-20).reverse().map((digit, index) => <b key={`${index}-${digit}`} className={index === 0 ? 'is-latest' : ''}>{digit}</b>)}</div>
                 </div>
             </section>
         );
     };
 
     const RiskControls = () => (
-        <div className='vt-risk-grid'>
-            <label>Stake<input type='number' min='0.35' step='0.01' value={stake} onChange={event => { setStake(event.target.value); setCurrentStake(parseNumber(event.target.value, 1)); }} /></label>
-            <label>Take Profit<input type='number' min='0.01' step='0.01' value={takeProfit} onChange={event => setTakeProfit(event.target.value)} /></label>
-            <label>Stop Loss<input type='number' min='0.01' step='0.01' value={stopLoss} onChange={event => setStopLoss(event.target.value)} /></label>
+        <div className='vt-risk-grid vt-risk-grid--vbot'>
+            <label>Stake per trade<input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running || freebotRunning} /></label>
+            <label>Take Profit<input type='number' min='0.01' step='0.01' value={takeProfit} onChange={event => setTakeProfit(event.target.value)} disabled={running || freebotRunning} /></label>
+            <label>Stop Loss<input type='number' min='0.01' step='0.01' value={stopLoss} onChange={event => setStopLoss(event.target.value)} disabled={running || freebotRunning} /></label>
             <div className='vt-risk-badge'><span>Recovery</span><strong>Martingale x2</strong></div>
         </div>
     );
 
+    const renderDashboard = () => (
+        <div className='vt-dashboard-grid'>
+            <section className='vt-card vt-market-overview'>
+                <div className='vt-card__heading'>
+                    <div><span className='vt-eyebrow'>MARKET OVERVIEW</span><h2>Live Volatility Markets</h2></div>
+                    <span className='vt-live-label'><i />{connection === 'connected' ? 'Streaming' : connection}</span>
+                </div>
+                <div className='vt-market-grid'>{marketOptions.map(market => {
+                    const snapshot = markets[market.symbol];
+                    return (
+                        <button key={market.symbol} className={`vt-market-tile ${marketFilter === market.symbol ? 'is-selected' : ''}`} onClick={() => setMarketFilter(market.symbol)}>
+                            <span>{market.group}</span><strong>{market.label}</strong>
+                            <b>{snapshot ? snapshot.quote.toFixed(snapshot.pipSize) : 'Waiting for tick'}</b>
+                            <small>{snapshot?.tickCount ?? 0} live ticks · {snapshot ? `Last digit ${snapshot.lastDigit}` : 'Live feed pending'}</small>
+                        </button>
+                    );
+                })}</div>
+            </section>
+            {DigitAnalysis({ snapshot: selectedMarket })}
+            <section className='vt-card vt-quick-status'>
+                <span className='vt-eyebrow'>DERIV ACCOUNT</span><h2>{isLoggedIn ? loginId : 'Connect your account'}</h2>
+                <p>{authorized ? `Your Deriv account is authorized in ${accountCurrency}.` : 'Use the standard Deriv Log in control in the page header to connect your account.'}</p>
+                <div className='vt-status-stats'>
+                    <div><span>Connection</span><b className={`vt-state vt-state--${connection}`}>{connection}</b></div>
+                    <div><span>Session P/L</span><b className={netProfit >= 0 ? 'vt-positive' : 'vt-negative'}>{netProfit.toFixed(2)} {accountCurrency || 'USD'}</b></div>
+                    <div><span>Dig Bot stake</span><b>{currentStake.toFixed(2)} {accountCurrency || 'USD'}</b></div>
+                </div>
+                <p className='vt-connection-message'>{tradeMessage}</p>
+            </section>
+        </div>
+    );
+
+    const renderDigBot = () => {
+        const strategyConfig = loadedStrategy
+            ? {
+                  engine: 'Viitrader Vbot',
+                  market: loadedStrategy.symbol,
+                  contract: loadedStrategy.side === 'over' ? 'Over 2' : 'Under 7',
+                  recovery: loadedStrategy.side === 'over' ? 'Over 3' : 'Under 6',
+                  entryPoint: loadedStrategy.entryDigit,
+                  thresholdPercent: 9.8,
+                  martingaleMultiplier: 2,
+                  takeProfit: parseNumber(takeProfit, 10),
+                  stopLoss: parseNumber(stopLoss, 10),
+              }
+            : null;
+        return (
+            <section className='vt-card vt-vbot'>
+                <div className='vt-card__heading'>
+                    <div><span className='vt-eyebrow'>Vbot · LIVE JSON EXECUTION ENGINE</span><h2>Dig Bot</h2></div>
+                    <span className='vt-live-label'><i />{connection === 'connected' ? 'Live scan' : connection}</span>
+                </div>
+                <p>Vbot is open and scanning all supported standard and 1-second Volatility markets for live digit setups. No XML is used.</p>
+                <div className='vt-vbot-rules'>
+                    <div><b>Over 2 setup</b><span>Digits 0, 1, and 2 below 9.8% · recovery Over 3</span></div>
+                    <div><b>Under 7 setup</b><span>Digits 7, 8, and 9 below 9.8% · recovery Under 6</span></div>
+                </div>
+                <div className='vt-signal-grid'>
+                    {vbotOpportunities.map(strategy => (
+                        <article key={strategy.symbol} className='vt-strategy-card'>
+                            <div className='vt-strategy-card__top'><span className='vt-symbol-pill'>{strategy.symbol}</span><span className='vt-signal-pill'>Below 9.8%</span></div>
+                            <h3>{strategy.side === 'over' ? 'Over 2' : 'Under 7'}</h3>
+                            <p>Recovery {strategy.side === 'over' ? 'Over 3' : 'Under 6'} · Entry point {strategy.entryDigit} ({strategy.percentages[strategy.entryDigit].toFixed(1)}%)</p>
+                            <button className='vt-button vt-button--primary' onClick={() => loadVbotConfig(strategy)}>Load to Dig Bot</button>
+                        </article>
+                    ))}
+                    {vbotOpportunities.length === 0 && (
+                        <div className='vt-empty-card'>Collecting live ticks. Vbot needs 100 ticks per market to calculate the rolling digit percentages.</div>
+                    )}
+                </div>
+                <div className='vt-vbot-config'>
+                    <h3>Vbot configuration</h3>
+                    {strategyConfig ? (
+                        <>
+                            <p>{strategyConfig.market} · {strategyConfig.contract} · recovery {strategyConfig.recovery} · entry point {strategyConfig.entryPoint}</p>
+                            <details className='vt-json-preview'><summary>View JSON configuration</summary><pre>{JSON.stringify(strategyConfig, null, 2)}</pre></details>
+                        </>
+                    ) : <p>No configuration loaded. Choose a live signal above.</p>}
+                    <RiskControls />
+                    <div className='vt-watch-banner'><b>Live market watch</b><span>{watchMessage}</span></div>
+                    <div className='vt-action-row'>
+                        <button disabled={!loadedStrategy || !authorized || running || freebotRunning || tradeBusy} className='vt-button vt-button--primary' onClick={startDigBot}>Run</button>
+                        <button disabled={!running} className='vt-button vt-button--soft' onClick={stopDigBot}>Stop</button>
+                        <span className='vt-helper-text'>Status: {running ? 'Running' : 'Stopped'} · Session P/L {netProfit.toFixed(2)} {accountCurrency || 'USD'}</span>
+                    </div>
+                </div>
+                <div className='vt-freebot-log'>
+                    <h3>Dig Bot activity</h3>
+                    <div className='vt-log-list'>
+                        {logs.slice(0, 12).map(log => <div key={log.id} className={`vt-log vt-log--${log.level}`}><time>{log.time}</time><b>{log.level.toUpperCase()}</b><span>{log.message}</span></div>)}
+                        {logs.length === 0 && <div className='vt-log-empty'>Vbot signals and trade events will appear here.</div>}
+                    </div>
+                </div>
+            </section>
+        );
+    };
+
     const renderFreebot = () => (
         <section className='vt-card vt-freebot'>
             <div className='vt-card__heading'>
-                <div><span className='vt-eyebrow'>DIRECT DERIV EXECUTION · NO XML</span><h2>Freebot <span className='vt-freebot-badge'>Higher / Lower (Both)</span></h2></div>
+                <div><span className='vt-eyebrow'>DIRECT DERIV API EXECUTION · NO XML</span><h2>Freebot <span className='vt-freebot-badge'>Higher / Lower (Both)</span></h2></div>
                 <span className='vt-live-label'><i />{freebotRunning ? 'Running' : 'Ready'}</span>
             </div>
-            <p>Freebot alternates Higher and Lower contracts on the selected market. Each order is submitted directly through the authorized Deriv WebSocket connection after the prior contract settles.</p>
+            <p>Run once at start places one Higher and one Lower trade together. Each cycle waits for both contracts to settle before placing the next pair.</p>
+            <div className='vt-freebot-mode'>
+                <div><span>Trade type</span><b>Up/Down · Higher/Lower</b></div>
+                <div><span>Contract type</span><b>Both</b></div>
+                <div><span>Run once at start</span><b>Submit both sides together</b></div>
+            </div>
             <div className='vt-freebot-controls'>
-                <label className='vt-field'>Market
-                    <select value={freebotMarket} onChange={event => setFreebotMarket(event.target.value)} disabled={freebotRunning}>
-                        {DERIV_MARKETS.map(market => <option key={market.symbol} value={market.symbol}>{market.label} ({market.symbol})</option>)}
-                    </select>
-                </label>
-                <label className='vt-field'>Stake per trade
-                    <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Next side
-                    <select value={freebotNextSide} onChange={event => setFreebotNextSide(event.target.value as FreebotSide)} disabled={freebotRunning}>
-                        <option value='Higher'>Higher</option>
-                        <option value='Lower'>Lower</option>
-                    </select>
-                </label>
-                <label className='vt-field'>Take Profit
-                    <input type='number' min='0.01' step='0.01' value={takeProfit} onChange={event => setTakeProfit(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Stop Loss
-                    <input type='number' min='0.01' step='0.01' value={stopLoss} onChange={event => setStopLoss(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Higher duration (ticks)
-                    <input type='number' min='1' step='1' value={higherDuration} onChange={event => setHigherDuration(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Higher barrier below (offset)
-                    <input type='number' min='0.01' step='0.01' value={higherBarrier} onChange={event => setHigherBarrier(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Lower duration (ticks)
-                    <input type='number' min='1' step='1' value={lowerDuration} onChange={event => setLowerDuration(event.target.value)} disabled={freebotRunning} />
-                </label>
-                <label className='vt-field'>Lower barrier above (offset)
-                    <input type='number' min='0.01' step='0.01' value={lowerBarrier} onChange={event => setLowerBarrier(event.target.value)} disabled={freebotRunning} />
-                </label>
+                <label className='vt-field'>Market<select value={freebotMarket} onChange={event => setFreebotMarket(event.target.value)} disabled={freebotRunning}><optgroup label='Derived · Continuous Indices'>{marketOptions.map(market => <option key={market.symbol} value={market.symbol}>{market.label} ({market.symbol})</option>)}</optgroup></select></label>
+                <label className='vt-field'>Stake per trade<input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={freebotRunning || running} /></label>
+                <label className='vt-field'>Next side<select value={freebotNextSide} onChange={event => setFreebotNextSide(event.target.value as FreebotSide)} disabled={freebotRunning}><option value='Higher'>Higher</option><option value='Lower'>Lower</option></select></label>
+                <label className='vt-field'>Take Profit<input type='number' min='0.01' step='0.01' value={takeProfit} onChange={event => setTakeProfit(event.target.value)} disabled={freebotRunning} /></label>
+                <label className='vt-field'>Stop Loss<input type='number' min='0.01' step='0.01' value={stopLoss} onChange={event => setStopLoss(event.target.value)} disabled={freebotRunning} /></label>
+                <label className='vt-field'>Higher duration (ticks)<input type='number' min='1' step='1' value={higherDuration} onChange={event => setHigherDuration(event.target.value)} disabled={freebotRunning} /></label>
+                <label className='vt-field'>Higher barrier below (offset)<input type='number' min='0.01' step='0.01' value={higherBarrier} onChange={event => setHigherBarrier(event.target.value)} disabled={freebotRunning} /></label>
+                <label className='vt-field'>Lower duration (ticks)<input type='number' min='1' step='1' value={lowerDuration} onChange={event => setLowerDuration(event.target.value)} disabled={freebotRunning} /></label>
+                <label className='vt-field'>Lower barrier above (offset)<input type='number' min='0.01' step='0.01' value={lowerBarrier} onChange={event => setLowerBarrier(event.target.value)} disabled={freebotRunning} /></label>
             </div>
             <div className='vt-freebot-status'>
                 <div><span>Execution status</span><b>{freebotRunning ? `Running · next ${freebotNextSide}` : 'Stopped'}</b></div>
-                <div><span>Selected market</span><b>{DERIV_MARKETS.find(market => market.symbol === freebotMarket)?.label ?? freebotMarket}</b></div>
+                <div><span>Selected market</span><b>{marketOptions.find(market => market.symbol === freebotMarket)?.label ?? freebotMarket}</b></div>
                 <div><span>Session P/L</span><b className={netProfit >= 0 ? 'vt-positive' : 'vt-negative'}>{netProfit.toFixed(2)} {accountCurrency || 'USD'}</b></div>
             </div>
             <div className='vt-action-row'>
-                <button disabled={!authorized || freebotRunning || tradeBusy} className='vt-button vt-button--primary' onClick={startFreebot}>Run Freebot</button>
+                <button disabled={!authorized || freebotRunning || running || tradeBusy} className='vt-button vt-button--primary' onClick={startFreebot}>Run</button>
                 <button disabled={!freebotRunning} className='vt-button vt-button--soft' onClick={stopFreebot}>Stop</button>
-                <span className='vt-helper-text'>{tradeBusy ? 'A contract is open; waiting for settlement.' : tradeMessage}</span>
+                <span className='vt-helper-text'>{tradeBusy ? 'Waiting for both open contracts to settle.' : tradeMessage}</span>
             </div>
             <div className='vt-freebot-log'>
                 <h3>Trade log</h3>
                 <div className='vt-log-list'>
-                    {logs.slice(0, 8).map(log => <div key={log.id} className={`vt-log vt-log--${log.level}`}><time>{log.time}</time><b>{log.level.toUpperCase()}</b><span>{log.message}</span></div>)}
+                    {logs.slice(0, 12).map(log => <div key={log.id} className={`vt-log vt-log--${log.level}`}><time>{log.time}</time><b>{log.level.toUpperCase()}</b><span>{log.message}</span></div>)}
                     {logs.length === 0 && <div className='vt-log-empty'>Freebot trade events will appear here.</div>}
                 </div>
             </div>
-            <div className='vt-confirm-banner'>Live contracts use your authorized Deriv account. Higher/Lower barriers are relative offsets from the current price. Review stake and loss limits before running.</div>
+            <div className='vt-confirm-banner'>Live contracts use the logged-in Deriv account. Higher and Lower barriers are relative offsets from the current price. Review the stake and risk limits before running.</div>
         </section>
     );
 
-    const renderContent = () => {
-        switch (activeTab) {
-            case 'Dashboard':
-                return (
-                    <div className='vt-dashboard-grid'>
-                        <section className='vt-card vt-market-overview'>
-                            <div className='vt-card__heading'><div><span className='vt-eyebrow'>MARKET OVERVIEW</span><h2>Live Volatility Markets</h2></div><span className='vt-live-label'><i /> {connection === 'connected' ? 'Streaming' : 'Connecting'}</span></div>
-                            <div className='vt-market-grid'>{DERIV_MARKETS.map(market => {
-                                const snapshot = markets[market.symbol];
-                                return <button key={market.symbol} className={`vt-market-tile ${marketFilter === market.symbol ? 'is-selected' : ''}`} onClick={() => setMarketFilter(market.symbol)}>
-                                    <span>{market.group}</span><strong>{market.label}</strong><b>{snapshot ? snapshot.quote.toFixed(snapshot.pipSize) : 'Waiting for tick'}</b><small>{snapshot?.tickCount ?? 0} ticks · {snapshot ? `${snapshot.lastDigit} last digit` : 'Live feed pending'}</small>
-                                </button>;
-                            })}</div>
-                        </section>
-                        {DigitAnalysis({ snapshot: selectedMarket })}
-                        <section className='vt-card vt-quick-status'>
-                            <span className='vt-eyebrow'>ACCOUNT & EXECUTION</span><h2>Ready to trade?</h2>
-                            <p>{authorized ? 'Your Deriv account is authorized for live orders.' : 'Connect an API token to enable live manual and automated orders.'}</p>
-                            <div className='vt-status-stats'><div><span>Connection</span><b className={`vt-state vt-state--${connection}`}>{connection}</b></div><div><span>Session P/L</span><b className={netProfit >= 0 ? 'vt-positive' : 'vt-negative'}>{netProfit.toFixed(2)} USD</b></div><div><span>Current stake</span><b>{currentStake.toFixed(2)} USD</b></div></div>
-                            <button className='vt-button vt-button--primary' onClick={() => selectTab('Manuals Trade')}>Open Manual Trade</button>
-                            <div className='vt-action-row'>
-                                <button className='vt-button vt-button--soft' onClick={() => selectTab('Bulk Trade')}>Bulk Trade</button>
-                                <button className='vt-button vt-button--soft' onClick={() => selectTab('AI Scanner')}>AI Scanner</button>
-                                <button className='vt-button vt-button--soft' onClick={() => selectTab('Terminal')}>Terminal</button>
-                            </div>
-                        </section>
+    if (!entered) {
+        return (
+            <main className='vt-splash'>
+                <section className='vt-splash__card'>
+                    <div className='vt-brand-mark'>V</div>
+                    <span className='vt-eyebrow'>DERIV TRADING WORKSPACE</span>
+                    <h1>Welcome to Viitrader</h1>
+                    <p>Your live market workspace for analysis and direct Deriv trading.</p>
+                    <div className='vt-boot-status'>
+                        <span className={`vt-status-dot vt-status-dot--${connection}`} />
+                        <div><b>{connection === 'connected' ? 'Live market feed connected' : connection === 'connecting' ? 'Connecting to Deriv' : 'Workspace boot sequence'}</b><small>{connectionMessage || 'Preparing your Viitrader workspace and live market data.'}</small></div>
                     </div>
-                );
-            case 'Bulk Trade':
-                return <section className='vt-card vt-work-card'><span className='vt-eyebrow'>LIVE ORDER ENTRY</span><h2>Bulk Trade</h2><p>Submit one live digit contract per listed market. Each order uses your current stake and authorized Deriv account.</p><label className='vt-field'>Markets, separated by commas<input value={bulkMarkets} onChange={event => setBulkMarkets(event.target.value)} placeholder='R_10, R_25' /></label><div className='vt-inline-fields'><label className='vt-field'>Contract side<select value={manualSide} onChange={event => setManualSide(event.target.value as TradeSide)}><option value='over'>Digit Over</option><option value='under'>Digit Under</option></select></label><label className='vt-field'>Barrier<input type='number' min='0' max='9' value={manualBarrier} onChange={event => setManualBarrier(event.target.value)} /></label></div>{RiskControls()}<button disabled={!authorized || tradeBusy} className='vt-button vt-button--primary' onClick={async () => { const symbols = [...new Set(bulkMarkets.split(',').map(value => value.trim().toUpperCase()).filter(symbol => availableMarkets.has(symbol)))]; if (!symbols.length) { setTradeMessage('Enter one or more supported Volatility market symbols.'); return; } for (const symbol of symbols) { const result = await executeTrade(symbol, manualSide, parseNumber(manualBarrier, 2)); if (!result) break; } }}>Place Bulk Orders</button><p className='vt-helper-text'>Only verified Volatility symbols are accepted. Orders are submitted sequentially; one unsettled contract blocks the next.</p></section>;
-            case 'Bot Builder':
-                return (
-                    <>
-                        <section className='vt-card vt-vbot'>
-                            <div className='vt-card__heading'>
-                                <div><span className='vt-eyebrow'>DIRECT EXECUTION ENGINE</span><h2>Bot Builder <span className='vt-ai-badge'>Vbot AI</span></h2></div>
-                                <span className='vt-live-label'><i />Live scan</span>
-                            </div>
-                            <p>Vbot scans standard and 1-second Volatility markets for digit groups below 9.8%. Loading a signal configures the strategy; trades require your explicit Run action.</p>
-                            <div className='vt-signal-grid'>
-                                {vbotOpportunities.map(strategy => (
-                                    <article key={strategy.symbol} className='vt-strategy-card'>
-                                        <div className='vt-strategy-card__top'><span className='vt-symbol-pill'>{strategy.symbol}</span><span className='vt-signal-pill'>Under 9.8%</span></div>
-                                        <h3>{strategy.side === 'over' ? `Over ${strategy.barrier}` : `Under ${strategy.barrier}`}</h3>
-                                        <p>Recovery {strategy.side === 'over' ? 'Over' : 'Under'} {strategy.recoveryBarrier} · Minimum-frequency entry {strategy.entryDigit}</p>
-                                        <div className='vt-action-row'>
-                                            <button className='vt-button vt-button--soft' onClick={() => downloadVbotJson(strategy)}>Export JSON</button>
-                                            <button className='vt-button vt-button--primary' onClick={() => loadVbotConfig(strategy)}>Load strategy</button>
-                                        </div>
-                                    </article>
-                                ))}
-                                {vbotOpportunities.length === 0 && <div className='vt-empty-card'>Collecting live ticks. Vbot evaluates setups after at least 10 ticks; scanning continues as market data arrives.</div>}
-                            </div>
-                            <div className='vt-vbot-config'>
-                                <h3>Loaded Vbot configuration</h3>
-                                {loadedStrategy ? (
-                                    <p>{loadedStrategy.symbol} · {loadedStrategy.side.toUpperCase()} {loadedStrategy.barrier} · recovery {loadedStrategy.side.toUpperCase()} {loadedStrategy.recoveryBarrier} · entry {loadedStrategy.entryDigit}</p>
-                                ) : <p>No configuration loaded. Choose a signal above to configure Vbot.</p>}
-                                {RiskControls()}
-                                <div className='vt-watch-banner'><b>Post-load percentage watch</b><span>{watchMessage}</span></div>
-                                <div className='vt-action-row'>
-                                    <button disabled={!loadedStrategy || !authorized || running || tradeBusy} className='vt-button vt-button--primary' onClick={startVbot}>Run</button>
-                                    <button disabled={!running} className='vt-button vt-button--soft' onClick={() => { setRunning(false); setTradeMessage('Vbot has been stopped.'); }}>Stop</button>
-                                    <span className='vt-helper-text'>Martingale x2 · Session P/L {netProfit.toFixed(2)} USD</span>
-                                </div>
-                            </div>
-                        </section>
-                        {renderFreebot()}
-                    </>
-                );
-            case 'Terminal':
-                return <section className='vt-card vt-terminal'><div className='vt-card__heading'><div><span className='vt-eyebrow'>DERIV WEBSOCKET</span><h2>Terminal</h2></div><span className='vt-terminal-status'><i />{connection}</span></div><p>Live API activity, market ticks, account authorization, and contract execution events.</p><div className='vt-log-list'>{logs.map(log => <div key={log.id} className={`vt-log vt-log--${log.level}`}><time>{log.time}</time><b>{log.level.toUpperCase()}</b><span>{log.message}</span>{log.data !== undefined && <pre>{JSON.stringify(log.data, null, 2)}</pre>}</div>)}{logs.length === 0 && <div className='vt-log-empty'>Waiting for Deriv API events…</div>}</div><button className='vt-button vt-button--soft' onClick={() => setLogs([])}>Clear terminal</button></section>;
-            case 'Manuals Trade':
-                return <section className='vt-card vt-work-card'><span className='vt-eyebrow'>USER-CONTROLLED ORDER</span><h2>Manuals Trade</h2><p>Place a single one-tick Deriv digit contract. Confirm your symbol, side, barrier, and stake before submitting.</p><label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{DERIV_MARKETS.map(market => <option key={market.symbol} value={market.symbol}>{market.label} ({market.symbol})</option>)}</select></label><div className='vt-inline-fields'><label className='vt-field'>Direction<select value={manualSide} onChange={event => setManualSide(event.target.value as TradeSide)}><option value='over'>Digit Over</option><option value='under'>Digit Under</option></select></label><label className='vt-field'>Barrier digit<input type='number' min='0' max='9' value={manualBarrier} onChange={event => setManualBarrier(event.target.value)} /></label></div>{RiskControls()}<div className='vt-confirm-banner'>Real-money orders are sent to Deriv using your authorized token. Check your account and risk limits before proceeding.</div><button disabled={!authorized || tradeBusy} className='vt-button vt-button--primary' onClick={() => void executeTrade(marketFilter, manualSide, parseNumber(manualBarrier, 2), parseNumber(stake, 1))}>{tradeBusy ? 'Contract in progress…' : `Buy ${manualSide === 'over' ? 'Over' : 'Under'} ${manualBarrier}`}</button></section>;
-            case 'AI Scanner':
-                return <section className='vt-card vt-scanner'><div className='vt-card__heading'><div><span className='vt-eyebrow'>LIVE MARKET COMPARISON</span><h2>AI Scanner <span className='vt-ai-badge'>AI</span></h2></div><span className='vt-live-label'><i />Deriv live data</span></div><p>Market rankings use observed tick frequencies only. These statistics are not a prediction or a guarantee of future outcomes.</p><div className='vt-market-grid'>{Object.values(markets).filter(snapshot => snapshot.tickCount > 0).sort((a, b) => Math.min(...a.percentages) - Math.min(...b.percentages)).map(snapshot => { const matchDigit = snapshot.percentages.indexOf(Math.min(...snapshot.percentages)); return <article key={snapshot.symbol} className='vt-market-tile vt-scanner-tile'><span>{DERIV_MARKETS.find(market => market.symbol === snapshot.symbol)?.group}</span><strong>{snapshot.symbol}</strong><b>{snapshot.tickCount} live ticks</b><small>Lowest digit: {matchDigit} at {snapshot.percentages[matchDigit].toFixed(1)}%</small><small>Even/Odd: {snapshot.digits.filter(digit => digit % 2 === 0).length} / {snapshot.digits.filter(digit => digit % 2 === 1).length}</small><div className='vt-action-row'><button className='vt-button vt-button--soft' onClick={() => { setMarketFilter(snapshot.symbol); selectTab('Manuals Trade'); }}>Manual Trade</button><button className='vt-button vt-button--soft' onClick={() => { setFreebotMarket(snapshot.symbol); selectTab('Bot Builder'); }}>Freebot</button><button className='vt-button vt-button--soft' onClick={() => { setMarketFilter(snapshot.symbol); selectTab('Bot Builder'); }}>Bot Builder</button></div></article>; })}</div>{Object.keys(markets).length === 0 && <div className='vt-empty-card'>Waiting for live market ticks to rank available symbols.</div>}</section>;
-        }
-    };
-
-    const digitSnapshot = selectedMarket;
-    const activeMainTab = activeTab === 'Dashboard' ? 'Dashboard' : 'Bot Builder';
+                    <div className='vt-splash__loader'><span /></div>
+                    <button className='vt-button vt-button--primary vt-button--large' onClick={() => setEntered(true)}>Enter workspace</button>
+                    <small>{authorized ? `Connected to Deriv account ${loginId}.` : 'Use the standard Deriv Log in control above to enable live trading.'}</small>
+                </section>
+            </main>
+        );
+    }
 
     return (
-        <>
-            {!entered ? (
-                <div className='vt-splash'>
-                    <div className='vt-splash__card'><div className='vt-brand-mark'>V</div><span className='vt-eyebrow'>DERIV TRADING WORKSPACE</span><h1>Welcome to Viitrader</h1><p>Your live market workspace for analysis, direct bot execution, and Deriv account access.</p><div className='vt-boot-status'><span className={`vt-status-dot vt-status-dot--${connection}`} /><div><b>{connection === 'connected' ? 'Market feed connected' : connection === 'connecting' ? 'Connecting to Deriv' : 'Workspace boot sequence'}</b><small>{connectionMessage || 'Preparing your Viitrader workspace and live analysis tools.'}</small></div></div><div className='vt-splash__loader'><span /></div><button className='vt-button vt-button--primary vt-button--large' onClick={() => setEntered(true)}>Enter workspace</button><small>Live trades remain disabled until you authorize a Deriv API token.</small></div>
+        <main className='vt-shell'>
+            <header className='vt-header'>
+                <a className='vt-logo' href='#dashboard' onClick={event => { event.preventDefault(); setActiveTab('Dashboard'); }}>
+                    <span className='vt-brand-mark vt-brand-mark--small'>V</span><span><b>VIITRADER</b><small>DERIV WORKSPACE</small></span>
+                </a>
+                <div className='vt-header__center'>
+                    <span className={`vt-connection-pill vt-connection-pill--${connection}`}><i />{connection}</span>
+                    <span className={authorized ? 'vt-authorized' : ''}>{authorized ? `Account ${loginId}` : isLoggedIn ? 'Authorizing account' : 'Log in with Deriv'}</span>
                 </div>
-            ) : (
-                <main className='vt-shell'>
-                    <header className='vt-header'><a className='vt-logo' href='#dashboard' onClick={event => { event.preventDefault(); selectTab('Dashboard'); }}><span className='vt-brand-mark vt-brand-mark--small'>V</span><span><b>VIITRADER</b><small>MARKET WORKSPACE</small></span></a><div className='vt-header__center'><span className={`vt-connection-pill vt-connection-pill--${connection}`}><i />{connection}</span><span className={authorized ? 'vt-authorized' : ''}>{authorized ? 'Account authorized' : 'Public market feed'}</span></div><div className='vt-header__actions'><button className='vt-button vt-button--header' onClick={() => void connect()}>Reconnect</button></div></header>
-                    <nav className='vt-nav' aria-label='Main navigation'>{TABS.map(tab => <button key={tab} onClick={() => selectTab(tab)} className={activeMainTab === tab ? 'is-active' : ''}>{tab}</button>)}</nav>
-                    <div className='vt-account-bar'><div className='vt-api-token'><label htmlFor='vt-token'>Deriv API token</label><input id='vt-token' type='password' autoComplete='off' value={token} onChange={event => { setToken(event.target.value); sessionStorage.setItem('viitrader_api_token', event.target.value); setAuthorized(false); }} placeholder='Paste a token with trading permission' /><button className='vt-button vt-button--primary' disabled={connection !== 'connected' || !token.trim()} onClick={() => void authorize()}>{authorized ? 'Re-authorize' : 'Authorize'}</button>{token && <button className='vt-clear-token' onClick={() => { setToken(''); sessionStorage.removeItem('viitrader_api_token'); setAuthorized(false); }}>Clear token</button>}</div><p>{tradeMessage}</p></div>
-                    <div className='vt-workspace'><aside className={`vt-dock ${digitPanelOpen ? 'is-open' : ''}`}><button className='vt-dock-toggle' title='Toggle Digit Distribution' aria-label='Toggle Digit Distribution' onClick={() => setDigitPanelOpen(open => !open)} aria-expanded={digitPanelOpen}><span>◉</span><b>Digit Distribution</b><i>{digitPanelOpen ? '‹' : '›'}</i></button>{digitPanelOpen && <div className='vt-dock-content'><label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{DERIV_MARKETS.map(market => <option key={market.symbol} value={market.symbol}>{market.label}</option>)}</select></label>{DigitAnalysis({ snapshot: digitSnapshot })}</div>}</aside><div className='vt-main-content'><div className='vt-page-heading'><div><span className='vt-eyebrow'>{activeTab === 'Dashboard' ? 'YOUR LIVE WORKSPACE' : 'VIITRADER WORKSPACE'}</span><h1>{activeTab}</h1></div><span className='vt-market-count'>{Object.values(markets).filter(market => market.tickCount > 0).length} / {DERIV_MARKETS.length} markets streaming</span></div>{renderContent()}</div></div>
-                </main>
-            )}
-        </>
+                <div className='vt-header__actions'><button className='vt-button vt-button--header' onClick={() => void connect().catch(() => undefined)}>Reconnect</button></div>
+            </header>
+            <nav className='vt-nav' aria-label='Main navigation'>{TABS.map(tab => <button key={tab} onClick={() => setActiveTab(tab)} className={activeTab === tab ? 'is-active' : ''}>{tab}</button>)}</nav>
+            <div className='vt-account-bar'><span>{authorized ? `Deriv account ${loginId} · ${accountCurrency}` : 'Account connection uses the standard Deriv login above.'}</span><p>{tradeMessage}</p></div>
+            <div className='vt-workspace'>
+                <aside className='vt-dock is-open'>
+                    <div className='vt-dock-toggle'><span>◉</span><b>Digit Distribution</b></div>
+                    <div className='vt-dock-content'>
+                        <label className='vt-field'>Market<select value={marketFilter} onChange={event => setMarketFilter(event.target.value)}>{marketOptions.map(market => <option key={market.symbol} value={market.symbol}>{market.label}</option>)}</select></label>
+                        {DigitAnalysis({ snapshot: selectedMarket })}
+                    </div>
+                </aside>
+                <div className='vt-main-content'>
+                    <div className='vt-page-heading'><div><span className='vt-eyebrow'>LIVE VOLATILITY MARKETS</span><h1>{activeTab}</h1></div><span className='vt-market-count'>{Object.values(markets).filter(market => market.tickCount > 0).length} / {marketOptions.length} markets streaming</span></div>
+                    {activeTab === 'Dashboard' && renderDashboard()}
+                    {activeTab === 'Dig Bot' && renderDigBot()}
+                    {activeTab === 'Freebot' && renderFreebot()}
+                </div>
+            </div>
+        </main>
     );
-};
+});
 
 export default ViitraderWorkspace;

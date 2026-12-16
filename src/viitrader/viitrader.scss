@@ -9,15 +9,14 @@ body.viitrader-mode {
     --vt-green: #159767;
     --vt-orange: #d66b43;
 
-    .layout > .deriv-header,
     .layout > .main-body + .footer,
     .layout > .footer {
         display: none;
     }
 
     .main-body {
-        min-height: 100vh;
-        overflow: hidden;
+        min-height: calc(100vh - 5.6rem);
+        overflow: visible;
         background: var(--vt-page);
     }
 
@@ -28,9 +27,6 @@ body.viitrader-mode {
 
     .vt-shell,
     .vt-splash {
-        position: fixed;
-        inset: 0;
-        z-index: 10000;
         color: var(--vt-ink);
         background: var(--vt-page);
         font-family: var(--brand-font-primary), Inter, Arial, sans-serif;
@@ -39,13 +35,17 @@ body.viitrader-mode {
     }
 
     .vt-shell {
+        position: relative;
         display: flex;
+        min-height: calc(100vh - 5.6rem);
         flex-direction: column;
         overflow: hidden;
     }
 
     .vt-splash {
+        position: relative;
         display: grid;
+        min-height: calc(100vh - 5.6rem);
         place-items: center;
         padding: 2rem;
         background:
@@ -376,8 +376,15 @@ body.viitrader-mode {
         border-bottom: 1px solid var(--vt-border);
         background: #fff;
 
+        > span {
+            flex: 0 0 auto;
+            color: var(--vt-ink);
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
         > p {
-            max-width: 42%;
+            max-width: 55%;
             margin: 0;
             color: var(--vt-muted);
             font-size: 1.1rem;
@@ -922,6 +929,78 @@ body.viitrader-mode {
         margin: 1.8rem 0;
     }
 
+    .vt-freebot-mode {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+        margin: 1.5rem 0;
+
+        > div {
+            display: grid;
+            gap: 0.35rem;
+            padding: 1rem 1.2rem;
+            border: 1px solid var(--vt-border);
+            border-radius: 0.9rem;
+            background: #fafbfd;
+        }
+
+        span {
+            color: var(--vt-muted);
+            font-size: 1rem;
+        }
+
+        b {
+            color: var(--vt-ink);
+            font-size: 1.1rem;
+        }
+    }
+
+    .vt-vbot-rules {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+        margin: 1.5rem 0;
+
+        > div {
+            display: grid;
+            gap: 0.4rem;
+            padding: 1.2rem;
+            border: 1px solid var(--vt-border);
+            border-radius: 0.9rem;
+            background: #fafbfd;
+        }
+
+        b {
+            color: var(--vt-ink);
+        }
+
+        span {
+            color: var(--vt-muted);
+            font-size: 1.1rem;
+        }
+    }
+
+    .vt-json-preview {
+        margin: 1rem 0;
+        color: var(--vt-ink);
+        font-size: 1.1rem;
+
+        summary {
+            cursor: pointer;
+            font-weight: 700;
+        }
+
+        pre {
+            max-height: 24rem;
+            padding: 1rem;
+            overflow: auto;
+            border-radius: 0.8rem;
+            background: #121b2c;
+            color: #d5dfed;
+            white-space: pre-wrap;
+        }
+    }
+
     .vt-freebot-status {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1363,6 +1442,14 @@ body.viitrader-mode {
         .vt-freebot-controls,
         .vt-freebot-status {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .vt-freebot-mode {
+            grid-template-columns: 1fr;
+        }
+
+        .vt-vbot-rules {
+            grid-template-columns: 1fr;
         }
 
         .vt-inline-fields {

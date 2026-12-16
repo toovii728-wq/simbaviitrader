@@ -11,6 +11,7 @@ export const DERIV_MARKETS = [
     { symbol: '1HZ100V', label: 'Volatility 100 (1s) Index', group: '1-second' },
 ] as const;
 
+export type DerivMarket = { symbol: string; label: string; group: 'Standard' | '1-second' };
 export type MarketSymbol = (typeof DERIV_MARKETS)[number]['symbol'];
 export type TickSnapshot = {
     symbol: string;
@@ -27,6 +28,7 @@ export type TickSnapshot = {
 
 type DerivMessage = {
     authorize?: { currency?: string; loginid?: string };
+    active_symbols?: { display_name?: string; symbol?: string }[];
     error?: { code?: string; message?: string };
     msg_type?: string;
     req_id?: number;
@@ -44,8 +46,10 @@ type DerivMessage = {
 
 type ClientCallbacks = {
     onStatus: (status: 'connecting' | 'connected' | 'disconnected' | 'error', detail?: string) => void;
+    onMarkets: (markets: DerivMarket[]) => void;
     onTick: (snapshot: TickSnapshot) => void;
     onLog: (level: 'info' | 'success' | 'warning' | 'error', message: string, data?: unknown) => void;
+    onContractPurchased: (contractId: number) => void;
     onContractUpdate: (contract: NonNullable<DerivMessage['proposal_open_contract']>) => void;
 };
 
@@ -91,11 +95,9 @@ export class DerivLiveClient {
                 window.clearTimeout(timeout);
                 this.callbacks.onStatus('connected');
                 this.callbacks.onLog('success', 'Connected to the Deriv WebSocket API.');
-                DERIV_MARKETS.forEach(({ symbol }) => {
-                    this.digitsBySymbol.set(symbol, []);
-                    socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 }));
+                void this.request({ active_symbols: 'brief', product_type: 'basic' }).catch(error => {
+                    this.callbacks.onLog('error', 'Unable to retrieve active Deriv Volatility markets.', error);
                 });
-                this.callbacks.onLog('info', 'Subscribed to live ticks for 10 Volatility markets.');
                 resolve();
             };
             socket.onmessage = event => this.handleMessage(event.data);
@@ -195,6 +197,7 @@ export class DerivLiveClient {
         if (purchase.error) throw new Error(purchase.error.message ?? 'The trade could not be purchased.');
         const contractId = purchase.buy?.contract_id;
         if (!contractId) throw new Error('Deriv did not return a contract ID.');
+        this.callbacks.onContractPurchased(contractId);
         this.callbacks.onLog('success', 'Live contract purchased.', {
             contractId,
             symbol: options.symbol,
@@ -269,6 +272,32 @@ export class DerivLiveClient {
                 lastDigit,
                 pipSize,
             });
+        }
+
+        if (message.msg_type === 'active_symbols' && message.active_symbols) {
+            const markets = message.active_symbols
+                .filter(
+                    (market): market is { display_name: string; symbol: string } =>
+                        typeof market.symbol === 'string' &&
+                        typeof market.display_name === 'string' &&
+                        market.display_name.toLowerCase().includes('volatility') &&
+                        (/^R_\d+$/.test(market.symbol) || /^1HZ\d+V$/.test(market.symbol))
+                )
+                .map(({ symbol, display_name }) => ({
+                    symbol,
+                    label: display_name,
+                    group: symbol.startsWith('1HZ') ? ('1-second' as const) : ('Standard' as const),
+                }));
+            if (!markets.length) {
+                this.callbacks.onLog('error', 'Deriv returned no active standard or 1-second Volatility markets.');
+                return;
+            }
+            this.callbacks.onMarkets(markets);
+            markets.forEach(({ symbol }) => {
+                this.digitsBySymbol.set(symbol, []);
+                this.socket?.send(JSON.stringify({ ticks: symbol, subscribe: 1 }));
+            });
+            this.callbacks.onLog('info', `Subscribed to live ticks for ${markets.length} Volatility markets.`);
         }
 
         if (message.msg_type === 'proposal_open_contract' && message.proposal_open_contract) {

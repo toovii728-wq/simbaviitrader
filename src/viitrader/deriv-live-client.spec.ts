@@ -39,15 +39,46 @@ class MockWebSocket {
 describe('DerivLiveClient higher/lower contracts', () => {
     const originalWebSocket = globalThis.WebSocket;
     let client: DerivLiveClient;
+    let onMarkets: jest.Mock;
+    let onContractPurchased: jest.Mock;
 
     beforeEach(() => {
         Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: MockWebSocket });
+        onMarkets = jest.fn();
+        onContractPurchased = jest.fn();
         client = new DerivLiveClient('12345', {
             onStatus: jest.fn(),
+            onMarkets,
             onTick: jest.fn(),
             onLog: jest.fn(),
+            onContractPurchased,
             onContractUpdate: jest.fn(),
         });
+    });
+
+    it('discovers and subscribes to supported standard and 1-second Volatility markets', async () => {
+        const connection = client.connect();
+        const socket = MockWebSocket.latest;
+        socket.open();
+        await connection;
+
+        const activeSymbolsRequest = socket.sentMessages.find(message => message.active_symbols);
+        socket.respond({
+            req_id: activeSymbolsRequest?.req_id,
+            msg_type: 'active_symbols',
+            active_symbols: [
+                { symbol: 'R_75', display_name: 'Volatility 75 Index' },
+                { symbol: '1HZ75V', display_name: 'Volatility 75 (1s) Index' },
+                { symbol: 'frxEURUSD', display_name: 'EUR/USD' },
+            ],
+        });
+
+        expect(onMarkets).toHaveBeenCalledWith([
+            { symbol: 'R_75', label: 'Volatility 75 Index', group: 'Standard' },
+            { symbol: '1HZ75V', label: 'Volatility 75 (1s) Index', group: '1-second' },
+        ]);
+        expect(socket.sentMessages).toContainEqual({ ticks: 'R_75', subscribe: 1 });
+        expect(socket.sentMessages).toContainEqual({ ticks: '1HZ75V', subscribe: 1 });
     });
 
     afterEach(() => {
@@ -92,6 +123,7 @@ describe('DerivLiveClient higher/lower contracts', () => {
         socket.respond({ req_id: buyRequest?.req_id, buy: { contract_id: 987 } });
 
         await expect(purchase).resolves.toBe(987);
+        expect(onContractPurchased).toHaveBeenCalledWith(987);
         expect(socket.sentMessages).toContainEqual({
             proposal_open_contract: 1,
             contract_id: 987,
