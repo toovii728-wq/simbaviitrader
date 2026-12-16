@@ -71,3 +71,13 @@
 @media(max-width:600px){.fresh-digit-bars{gap:3px}.fresh-digit-bars em{font-size:6px}.fresh-digit-bars>div>i{height:34px}.fresh-scan-row-head{align-items:flex-start;flex-direction:column;gap:5px}}
 
 .fresh-signal-ready{margin-top:10px;padding:11px 13px;border:1px solid #d6ad5766;border-radius:5px;background:#d6ad5710;color:#f3d66b;font-size:8px;font-weight:700;letter-spacing:.07em;line-height:1.6}
+
+
+/* Clear parity signals: green is the strongest opposite-parity digit; red is the entry trigger. */
+.fresh-ai-scanner .fresh-digit-bars>div.entry-red>i>b{background:#ef626f;box-shadow:0 0 10px #ef626f55}
+.fresh-ai-scanner .fresh-digit-bars>div.signal-green>i>b{background:#55d99a;box-shadow:0 0 10px #55d99a55}
+.fresh-ai-scanner .fresh-digit-bars>div.entry-red>small,.fresh-ai-scanner .fresh-digit-bars>div.entry-red>em{color:#ff8790}
+.fresh-ai-scanner .fresh-digit-bars>div.signal-green>small,.fresh-ai-scanner .fresh-digit-bars>div.signal-green>em{color:#79e8b1}
+.fresh-ai-scanner .fresh-risk-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+.fresh-ai-scanner .fresh-risk-inputs input{width:100%;min-width:0}
+.fresh-ai-scanner .fresh-load-signal{display:block;width:100%;text-align:left;line-height:1.6}
