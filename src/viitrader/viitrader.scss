@@ -915,6 +915,55 @@ body.viitrader-mode {
         margin: 1.5rem 0;
     }
 
+    .vt-freebot-controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.2rem;
+        margin: 1.8rem 0;
+    }
+
+    .vt-freebot-status {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.2rem;
+        padding: 1.2rem;
+        border: 1px solid var(--vt-border);
+        border-radius: 1rem;
+        background: #fafbfd;
+
+        div {
+            display: grid;
+            gap: 0.3rem;
+            min-width: 0;
+        }
+
+        span {
+            color: var(--vt-muted);
+            font-size: 1rem;
+        }
+
+        b {
+            overflow-wrap: anywhere;
+            color: var(--vt-ink);
+            font-size: 1.15rem;
+        }
+    }
+
+    .vt-freebot-log {
+        margin-top: 2rem;
+
+        h3 {
+            margin: 0;
+            color: var(--vt-ink);
+            font-size: 1.5rem;
+        }
+
+        .vt-log-list {
+            max-height: 24rem;
+            min-height: 12rem;
+        }
+    }
+
     .vt-risk-badge {
         display: flex;
         flex-direction: column;
@@ -1311,6 +1360,11 @@ body.viitrader-mode {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
+        .vt-freebot-controls,
+        .vt-freebot-status {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
         .vt-inline-fields {
             align-items: stretch;
             flex-direction: column;
@@ -1330,9 +1384,5 @@ body.viitrader-mode {
             font-size: 0.95rem;
         }
 
-        .vt-native-builder .main {
-            height: 55rem;
-            padding: 0;
-        }
     }
 }

@@ -130,6 +130,51 @@ export class DerivLiveClient {
         barrier: number;
         stake: number;
         currency: string;
+        duration?: number;
+    }): Promise<number> {
+        return this.buyContract({
+            symbol: options.symbol,
+            contractType: options.contractType,
+            barrier: String(options.barrier),
+            stake: options.stake,
+            currency: options.currency,
+            duration: options.duration,
+        });
+    }
+
+    async buyHigherLowerContract(options: {
+        symbol: string;
+        direction: 'Higher' | 'Lower';
+        barrierOffset: number;
+        stake: number;
+        currency: string;
+        duration: number;
+    }): Promise<number> {
+        const contractType = options.direction === 'Higher' ? 'CALL' : 'PUT';
+        const barrier =
+            options.direction === 'Higher' ? -Math.abs(options.barrierOffset) : Math.abs(options.barrierOffset);
+        return this.buyContract({
+            symbol: options.symbol,
+            contractType,
+            barrier: String(barrier),
+            stake: options.stake,
+            currency: options.currency,
+            duration: options.duration,
+        });
+    }
+
+    disconnect(): void {
+        this.socket?.close();
+        this.socket = null;
+    }
+
+    private async buyContract(options: {
+        symbol: string;
+        contractType: 'DIGITOVER' | 'DIGITUNDER' | 'CALL' | 'PUT';
+        barrier: string;
+        stake: number;
+        currency: string;
+        duration?: number;
     }): Promise<number> {
         const proposal = await this.request({
             proposal: 1,
@@ -137,10 +182,10 @@ export class DerivLiveClient {
             basis: 'stake',
             contract_type: options.contractType,
             currency: options.currency,
-            duration: 1,
+            duration: options.duration ?? 1,
             duration_unit: 't',
             symbol: options.symbol,
-            barrier: String(options.barrier),
+            barrier: options.barrier,
         });
         if (proposal.error) throw new Error(proposal.error.message ?? 'The trade proposal was rejected.');
         const proposalId = proposal.proposal?.id;
@@ -159,11 +204,6 @@ export class DerivLiveClient {
         });
         this.socket?.send(JSON.stringify({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 }));
         return contractId;
-    }
-
-    disconnect(): void {
-        this.socket?.close();
-        this.socket = null;
     }
 
     private request(payload: Record<string, unknown>): Promise<DerivMessage> {
