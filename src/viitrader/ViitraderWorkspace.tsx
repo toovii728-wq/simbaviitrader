@@ -632,14 +632,14 @@ const ViitraderWorkspace = observer(() => {
     const renderAiScanner = () => {
         const scanned = Object.values(markets).filter(snapshot => snapshot.tickCount > 0).map(snapshot => ({
             snapshot,
-            signal: getVbotStrategy(snapshot),
+            signal: snapshot.tickCount >= 100 ? getVbotStrategy(snapshot) : undefined,
             strongest: snapshot.percentages.indexOf(Math.max(...snapshot.percentages)),
         })).sort((a, b) => Number(Boolean(b.signal)) - Number(Boolean(a.signal)) || b.snapshot.tickCount - a.snapshot.tickCount);
         return (
             <section className='vt-card'>
                 <div className='vt-card__heading'><div><span className='vt-eyebrow'>RULE-BASED MARKET SCANNER</span><h2>AI Scanner</h2></div><span className='vt-live-label'><i />Scanning {scanned.length} markets</span></div>
                 <p>Scanner reviews live Volatility tick samples, digit distribution and the existing Vbot setup rules. It reports patterns for review; it does not predict prices or guarantee signals.</p>
-                <div className='vt-scanner-grid'>{scanned.map(({ snapshot, signal, strongest }) => <article className='vt-scanner-card' key={snapshot.symbol}><div className='vt-strategy-card__top'><span className='vt-symbol-pill'>{snapshot.symbol}</span><span className={signal ? 'vt-signal-pill' : 'vt-neutral-pill'}>{signal ? 'Setup found' : 'No setup'}</span></div><h3>{signal ? (signal.side === 'over' ? 'Potential Over 2 setup' : 'Potential Under 7 setup') : 'Monitoring market'}</h3><p>Quote {snapshot.quote.toFixed(snapshot.pipSize)} · {snapshot.tickCount} sampled ticks</p><div className='vt-scanner-meter'><span>Most frequent digit: {strongest}</span><b>{snapshot.percentages[strongest].toFixed(1)}%</b></div>{signal && <small>Rule match: digits {signal.side === 'over' ? '0–2' : '7–9'} are each below 9.8% in this rolling sample.</small>}</article>)}{scanned.length === 0 && <div className='vt-empty-card'>Waiting for live ticks from Deriv.</div>}</div>
+                <div className='vt-scanner-grid'>{scanned.map(({ snapshot, signal, strongest }) => <article className='vt-scanner-card' key={snapshot.symbol}><div className='vt-strategy-card__top'><span className='vt-symbol-pill'>{snapshot.symbol}</span><span className={signal ? 'vt-signal-pill' : 'vt-neutral-pill'}>{snapshot.tickCount < 100 ? 'Collecting data' : signal ? 'Setup found' : 'No setup'}</span></div><h3>{snapshot.tickCount < 100 ? 'Building sample' : signal ? (signal.side === 'over' ? 'Potential Over 2 setup' : 'Potential Under 7 setup') : 'Monitoring market'}</h3><p>Quote {snapshot.quote.toFixed(snapshot.pipSize)} · {snapshot.tickCount} sampled ticks</p><div className='vt-scanner-meter'><span>Most frequent digit: {strongest}</span><b>{snapshot.percentages[strongest].toFixed(1)}%</b></div>{signal && <small>Rule match: digits {signal.side === 'over' ? '0–2' : '7–9'} are each below 9.8% in this rolling sample.</small>}</article>)}{scanned.length === 0 && <div className='vt-empty-card'>Waiting for live ticks from Deriv.</div>}</div>
                 <p className='vt-disclaimer'>This is a transparent rule-based scanner, not a machine-learning prediction service. Synthetic indices can move unpredictably.</p>
             </section>
         );
@@ -761,7 +761,7 @@ const ViitraderWorkspace = observer(() => {
         return (
             <section className='vt-card vt-vbot'>
                 <div className='vt-card__heading'>
-                    <div><span className='vt-eyebrow'>Vbot · LIVE JSON EXECUTION ENGINE</span><h2>Dig Bot</h2></div>
+                    <div><span className='vt-eyebrow'>LIVE STRATEGY BOT BUILDER</span><h2>Bot Builder</h2></div>
                     <span className='vt-live-label'><i />{connection === 'connected' ? 'Live scan' : connection}</span>
                 </div>
                 <p>Vbot is open and scanning all supported standard and 1-second Volatility markets for live digit setups. No XML is used.</p>
@@ -812,7 +812,7 @@ const ViitraderWorkspace = observer(() => {
     const renderFreebot = () => (
         <section className='vt-card vt-freebot'>
             <div className='vt-card__heading'>
-                <div><span className='vt-eyebrow'>DIRECT DERIV API EXECUTION · NO XML</span><h2>Freebot <span className='vt-freebot-badge'>Higher / Lower (Both)</span></h2></div>
+                <div><span className='vt-eyebrow'>FREE AUTOMATED BOT</span><h2>Free Bots <span className='vt-freebot-badge'>Higher / Lower (Both)</span></h2></div>
                 <span className='vt-live-label'><i />{freebotRunning ? 'Running' : 'Ready'}</span>
             </div>
             <p>Run once at start places one Higher and one Lower trade together. Each cycle waits for both contracts to settle before placing the next pair.</p>
