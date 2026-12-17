@@ -416,7 +416,7 @@ export default class RunPanelStore {
         this.dialog_options = {
             title: localize('Are you sure?'),
             message: localize(
-                'This will clear all data in the summary, transactions, and journal panels. All counters will be reset to zero.'
+                'This clears the displayed summary, bot transactions, and journal, and resets the counters. It does not delete your Deriv account history or your saved Blockly blocks.'
             ),
         };
         this.is_dialog_open = true;
