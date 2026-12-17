@@ -335,3 +335,33 @@
   .fresh-live-chart { padding: 10px; }
   .fresh-tutorial-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Keep the native Blockly workspace alive while other SIMBAVII tools are open.
+   It remains sized off-screen so the native Run button can execute its blocks. */
+.fresh-native-builder.is-suspended {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: calc(100vw - 255px);
+  height: 70vh;
+  min-height: 70vh;
+  margin: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.fresh-native-builder.is-active {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  height: auto;
+  min-height: 70vh;
+  margin: 24px 0 0;
+  visibility: visible;
+  pointer-events: auto;
+}
+@media(max-width:760px) {
+  .fresh-native-builder.is-suspended { width: 100vw; }
+  .fresh-native-builder.is-active { margin: 16px 0 0; }
+}
