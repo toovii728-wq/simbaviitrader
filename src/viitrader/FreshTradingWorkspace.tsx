@@ -317,7 +317,7 @@ const FreshTradingWorkspace = observer(() => {
                 const transaction = data.transaction;
                 const contractId = Number(transaction?.contract_id);
                 if (transaction?.action === 'buy' && Number.isFinite(contractId) && contractId > 0) {
-                    const symbol = String(transaction.symbol ?? transaction.underlying ?? 'Unknown market');
+                    const symbol = String(transaction.underlying_symbol ?? transaction.symbol ?? transaction.underlying ?? 'Unknown market');
                     const contractType = String(transaction.contract_type ?? transaction.contract_type_name ?? 'Contract');
                     setTransactions(current => {
                         const existing = current.find(item => item.contractId === contractId);
@@ -354,7 +354,7 @@ const FreshTradingWorkspace = observer(() => {
                     const item: LiveTransaction = {
                         ...existing,
                         contractId,
-                        symbol: String(contract.underlying ?? contract.symbol ?? existing?.symbol ?? 'Unknown market'),
+                        symbol: String(contract.underlying_symbol ?? contract.underlying ?? contract.symbol ?? existing?.symbol ?? 'Unknown market'),
                         contractType: String(contract.contract_type ?? existing?.contractType ?? 'Contract'),
                         buyPrice: numberOrFallback(contract.buy_price, existing?.buyPrice),
                         payout: numberOrFallback(contract.payout, existing?.payout),
