@@ -184,3 +184,59 @@
   .fresh-app-main{padding-left:9px;padding-right:9px}
   .fresh-analysis-overview strong{font-size:16px}
 }
+
+
+/* Reference-style compact Analysis Tool and phone-first AI Scanner */
+.fresh-analysis-reference{max-width:760px;margin:12px auto 0;padding:0 0 16px;overflow:hidden;border:1px solid #dce2ec;border-radius:16px;background:#f8fafc;color:#18233b;box-shadow:0 18px 50px #0002}
+.fresh-analysis-reference>p{margin:12px 18px;color:#64748b;font-size:10px}
+.reference-analysis-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 17px;background:#202b45;color:#fff}
+.reference-analysis-top small{color:#aebbe0;font-size:8px;font-weight:800;letter-spacing:.16em}
+.reference-analysis-top h2{margin:3px 0 0;font-size:17px}
+.reference-analysis-top label{display:flex;align-items:center;gap:7px;margin:0;color:#dbe4ff;font-size:8px}
+.reference-analysis-top select,.reference-market-select select{min-width:0;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#1e293b;font-size:10px}
+.reference-analysis-summary{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:13px 15px 4px}
+.reference-analysis-summary>div{display:grid;gap:4px;min-width:0;padding:11px;border:1px solid #e2e8f0;border-radius:9px;background:#fff}
+.reference-analysis-summary>div:last-child{background:#263b75;color:#fff;text-align:right}
+.reference-analysis-summary small{color:#8490a4;font-size:7px;font-weight:800;letter-spacing:.12em}
+.reference-analysis-summary strong{overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.reference-analysis-summary em{color:#94a3b8;font-size:8px;font-style:normal}
+.reference-market-select{display:flex;align-items:center;gap:9px;margin:8px 15px 0!important;color:#64748b!important;font-size:8px!important}
+.reference-digit-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:12px 15px}
+.reference-digit-grid>div{position:relative;display:flex;min-width:0;min-height:62px;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid #e2e8f0;border-radius:50%;background:#fff;box-shadow:0 3px 8px #0f172a0c}
+.reference-digit-grid>div span{color:#18233b;font-size:20px;font-weight:800}
+.reference-digit-grid>div b{color:#64748b;font-size:9px}
+.reference-digit-grid>div.is-last-digit{border:2px solid #5744d8;background:#263b75;box-shadow:0 0 0 4px #5744d81c}
+.reference-digit-grid>div.is-last-digit span,.reference-digit-grid>div.is-last-digit b{color:#fff}
+.reference-digit-grid>div i{position:absolute;bottom:-13px;color:#ef626f;font-size:13px;font-style:normal}
+.reference-recent-digits{display:flex;gap:5px;padding:8px 15px;overflow:hidden}
+.reference-recent-digits span{flex:1;min-width:0;padding:6px 2px;border:1px solid #dbe5e2;border-radius:6px;background:#e8f8ef;color:#188451;text-align:center;font-size:10px;font-weight:800}
+.reference-recent-digits span:nth-child(odd){background:#fff0f0;color:#c44e5c}
+.reference-recent-digits span.current{outline:2px solid #263b75}
+.reference-recent-digits em{color:#64748b;font-size:9px}
+.reference-percentage-bars{display:grid;gap:13px;padding:10px 17px 14px}
+.reference-percentage-bars>div{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.reference-percentage-bars>div>span{display:flex;justify-content:space-between;color:#178451;font-size:8px;font-weight:800}
+.reference-percentage-bars>div>span:nth-child(2){color:#c94f58}
+.reference-percentage-bars>div>i{grid-column:1/-1;height:9px;overflow:hidden;border-radius:12px;background:#ef626f}
+.reference-percentage-bars>div>i>b{display:block;height:100%;border-radius:12px;background:linear-gradient(90deg,#27b765,#22b8a2)}
+.reference-analysis-foot{display:flex;justify-content:space-between;gap:8px;padding:0 17px;color:#64748b;font-size:7px;font-weight:800;letter-spacing:.08em}
+.reference-disclaimer{line-height:1.5}
+.fresh-ai-compact{max-width:560px;margin:0 auto;padding-top:16px}
+.fresh-ai-compact h2{margin:5px 0;font-size:22px}
+.fresh-ai-compact>p{margin:4px 0 12px;font-size:10px;line-height:1.5}
+.fresh-ai-controls{display:flex;align-items:center;gap:8px}
+.fresh-ai-controls .fresh-mode-switch{flex:1;min-width:0;margin:0}
+.fresh-ai-controls .fresh-mode-switch button{flex:1;min-width:0;padding:9px 6px;font-size:8px}
+.fresh-ai-scan-button{min-height:37px;padding:0 12px;border:0;border-radius:6px;background:linear-gradient(110deg,#b98c3d,#e0bd70);color:#17131c!important;font-size:9px;font-weight:900;white-space:nowrap}
+.fresh-ai-scan-button:disabled{opacity:.45}
+.fresh-ai-quick-settings{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.fresh-ai-quick-settings label{display:grid;gap:5px;margin:0;font-size:7px}
+.fresh-ai-quick-settings input{width:100%;min-width:0;padding:8px;border:1px solid #ffffff2b;border-radius:5px;background:#17131c;color:#fff;font-size:11px}
+.fresh-ai-best-result{margin-top:12px;padding:13px;border:1px solid #d6ad5766;border-radius:8px;background:#17131c}
+.fresh-ai-best-result>small{color:#7de2a4;font-size:8px;font-weight:800;letter-spacing:.12em}
+.fresh-ai-best-result h3{margin:5px 0 10px;color:#f3d66b;font-size:17px}
+.fresh-ai-best-result>div:not(.fresh-ai-result-actions){display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #ffffff15;font-size:9px}
+.fresh-ai-best-result>div span{color:#ffffff80}
+.fresh-ai-result-actions{display:grid;grid-template-columns:1fr;gap:6px}
+.fresh-ai-best-result>p{margin:10px 0 0;color:#ffffff8e;font-size:8px;line-height:1.5}
+@media(max-width:600px){.fresh-analysis-reference{margin:0 -5px;border-radius:12px}.reference-analysis-top{padding:11px 12px}.reference-analysis-summary{padding:10px 10px 3px}.reference-analysis-summary>div{padding:8px}.reference-analysis-summary strong{font-size:11px}.reference-digit-grid{gap:6px;padding:10px}.reference-digit-grid>div{min-height:56px}.reference-digit-grid>div span{font-size:18px}.reference-recent-digits{padding:7px 10px;gap:4px}.reference-percentage-bars{padding:8px 12px 12px}.reference-analysis-foot{padding:0 12px;font-size:6px}.fresh-ai-compact{padding-top:10px}.fresh-ai-controls{gap:6px}.fresh-ai-controls .fresh-mode-switch{gap:5px}.fresh-ai-scan-button{padding:0 9px;font-size:8px}.fresh-ai-quick-settings{gap:6px}}
