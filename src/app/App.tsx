@@ -72,6 +72,8 @@ const router = createBrowserRouter(
  * 3. Router provider setup
  */
 function App() {
+    const [oauthStatus, setOauthStatus] = React.useState<{ stage: string; error?: string } | null>(null);
+
     // Handle account switching via URL parameter
     useAccountSwitching();
 
