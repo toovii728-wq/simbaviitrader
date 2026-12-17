@@ -285,6 +285,12 @@ const FreshTradingWorkspace = observer(() => {
             proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
         }).then(response => {
             const subscriptionId = response?.subscription?.id;
+            if (subscriptionId && !watchedContractIds.current.has(contractId)) {
+                try { api.send({ forget: subscriptionId }); } catch (error) {
+                    console.warn('[Transactions] Unable to close a late open-contract stream', error);
+                }
+                return;
+            }
             if (subscriptionId) contractSubscriptionIds.current.set(contractId, String(subscriptionId));
             if (response?.error) {
                 watchedContractIds.current.delete(contractId);
