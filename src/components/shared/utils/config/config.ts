@@ -50,7 +50,7 @@ export const isProduction = () => {
     return productionDomains.includes(hostname);
 };
 
-export const isLocal = () => /localhost(:\d+)?$/i.test(window.location.hostname);
+export const isLocal = () => /localhost(:\\d+)?$/i.test(window.location.hostname);
 
 const getDefaultServerURL = () => {
     const isProductionEnv = isProduction();
@@ -65,24 +65,23 @@ const getDefaultServerURL = () => {
 };
 
 /**
- * Gets the WebSocket URL using the authenticated flow
- * 1. Get access token from auth_info (localStorage via vendored deriv-core)
- * 2. Fetch OTP WebSocket URL from DerivWSAccountsService
- *
- * @returns Promise with WebSocket URL or fallback to default server
+ * Gets the WebSocket URL using the authenticated flow.
+ * The public URL is used only when there is no valid OAuth session.
+ * If an OAuth session exists but Deriv cannot issue its authenticated OTP URL,
+ * fail visibly instead of silently downgrading to an unauthenticated socket.
  */
 export const getSocketURL = async (): Promise<string> => {
-    try {
-        const authInfo = getAuthInfo();
-        if (!authInfo || !authInfo.access_token) {
-            return getDefaultServerURL();
-        }
-
-        const wsUrl = await DerivWSAccountsService.getAuthenticatedWebSocketURL(authInfo.access_token);
-        return wsUrl;
-    } catch (error) {
-        console.error('[DerivWS] Error in getSocketURL:', error);
+    const authInfo = getAuthInfo();
+    if (!authInfo?.access_token) {
         return getDefaultServerURL();
+    }
+
+    try {
+        return await DerivWSAccountsService.getAuthenticatedWebSocketURL(authInfo.access_token);
+    } catch (error) {
+        console.error('[DerivWS] Failed to obtain authenticated WebSocket URL:', error);
+        if (error instanceof Error) throw error;
+        throw new Error('Deriv could not create an authenticated trading connection. Please sign in again.');
     }
 };
 
