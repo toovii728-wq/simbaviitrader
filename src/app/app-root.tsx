@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import ErrorBoundary from '@/components/error-component/error-boundary';
 import ErrorComponent from '@/components/error-component/error-component';
@@ -10,15 +10,11 @@ import './app-root.scss';
 
 const AppContent = lazy(() => import('./app-content'));
 
-const AppRootLoader = () => {
-    return <ChunkLoader message={localize('Loading...')} />;
-};
+const AppRootLoader = () => <ChunkLoader message={localize('Loading...')} />;
 
 const ErrorComponentWrapper = observer(() => {
     const { common } = useStore();
-
     if (!common.error) return null;
-
     return (
         <ErrorComponent
             header={common.error?.header}
@@ -36,36 +32,25 @@ const ErrorComponentWrapper = observer(() => {
 const AppRoot = () => {
     const store = useStore();
     const api_base_initialized = useRef(false);
-    const [is_api_initialized, setIsApiInitialized] = useState(false);
 
-    // Initialize API
+    // Start Deriv API initialization in the background. The public SIMBAVII
+    // landing page must render immediately and must not wait for API readiness.
     useEffect(() => {
-        const timeoutId = setTimeout(() => {
-            if (!is_api_initialized) {
-                setIsApiInitialized(true);
-            }
-        }, 5000);
-
+        let mounted = true;
         const initializeApi = async () => {
-            if (!api_base_initialized.current) {
-                try {
-                    await api_base.init();
-                    api_base_initialized.current = true;
-                } catch (error) {
-                    console.error('API initialization failed:', error);
-                    api_base_initialized.current = false;
-                } finally {
-                    setIsApiInitialized(true);
-                    clearTimeout(timeoutId); // Clear timeout if API init completes
-                }
+            if (api_base_initialized.current) return;
+            try {
+                await api_base.init();
+                api_base_initialized.current = true;
+            } catch (error) {
+                console.error('API initialization failed:', error);
             }
         };
-
-        initializeApi();
-        return () => clearTimeout(timeoutId);
+        if (mounted) void initializeApi();
+        return () => { mounted = false; };
     }, []);
 
-    if (!store || !is_api_initialized) return <AppRootLoader />;
+    if (!store) return <AppRootLoader />;
 
     return (
         <Suspense fallback={<AppRootLoader />}>

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xml xmlns="https://developers.google.com/blockly/xml" collection="false" is_dbot="true">
+  <variables></variables>
+  <block type="trade_definition" id="hl-both-definition" x="20" y="20">
+    <statement name="TRADE_OPTIONS">
+      <block type="trade_definition_market" id="hl-market">
+        <field name="MARKET_LIST">synthetic_index</field>
+        <field name="SUBMARKET_LIST">random_index</field>
+        <field name="SYMBOL_LIST">1HZ100V</field>
+        <next>
+          <block type="trade_definition_tradetype" id="hl-trade-type">
+            <field name="TRADETYPECAT_LIST">highlowticks</field>
+            <field name="TRADETYPE_LIST">highlowticks</field>
+            <next>
+              <block type="trade_definition_contracttype" id="hl-contract-both">
+                <field name="TYPE_LIST">both</field>
+                <next>
+                  <block type="trade_definition_candleinterval" id="hl-interval">
+                    <field name="CANDLEINTERVAL_LIST">60</field>
+                    <next>
+                      <block type="trade_definition_restartbuysell" id="hl-no-restart">
+                        <field name="TIME_MACHINE_ENABLED">FALSE</field>
+                        <next>
+                          <block type="trade_definition_restartonerror" id="hl-no-error-restart">
+                            <field name="RESTARTONERROR">FALSE</field>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+    <statement name="SUBMARKET">
+      <block type="trade_definition_tradeoptions" id="hl-options">
+        <mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
+        <field name="DURATIONTYPE_LIST">t</field>
+        <field name="CURRENCY_LIST">USD</field>
+        <value name="DURATION">
+          <block type="math_number_positive" id="hl-duration"><field name="NUM">5</field></block>
+        </value>
+        <value name="AMOUNT">
+          <block type="math_number_positive" id="hl-stake"><field name="NUM">1</field></block>
+        </value>
+        <value name="PREDICTION">
+          <block type="math_number_positive" id="hl-prediction"><field name="NUM">1</field></block>
+        </value>
+      </block>
+    </statement>
+  </block>
+  <block type="before_purchase" id="hl-before" x="20" y="500">
+    <statement name="BEFOREPURCHASE_STACK">
+      <block type="purchase" id="hl-buy-high">
+        <field name="PURCHASE_LIST">TICKHIGH</field>
+        <next>
+          <block type="purchase" id="hl-buy-low">
+            <field name="PURCHASE_LIST">TICKLOW</field>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="during_purchase" id="hl-during" x="650" y="20">
+    <statement name="DURING_PURCHASE_STACK">
+      <block type="controls_if" id="hl-risk-check">
+        <value name="IF0">
+          <block type="logic_operation" id="hl-risk-or">
+            <field name="OP">OR</field>
+            <value name="A">
+              <block type="logic_compare" id="hl-tp-check">
+                <field name="OP">GTE</field>
+                <value name="A"><block type="total_profit" id="hl-tp-profit"></block></value>
+                <value name="B"><block type="math_number" id="hl-tp-value"><field name="NUM">10</field></block></value>
+              </block>
+            </value>
+            <value name="B">
+              <block type="logic_compare" id="hl-sl-check">
+                <field name="OP">LTE</field>
+                <value name="A"><block type="total_profit" id="hl-sl-profit"></block></value>
+                <value name="B"><block type="math_number" id="hl-sl-value"><field name="NUM">-20</field></block></value>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0"><block type="sell_at_market" id="hl-sell-stop"></block></statement>
+      </block>
+    </statement>
+  </block>
+  <block type="after_purchase" id="hl-after" x="650" y="350">
+    <statement name="AFTERPURCHASE_STACK">
+      <block type="controls_if" id="hl-stop-loop">
+        <value name="IF0">
+          <block type="logic_operation" id="hl-continue-check">
+            <field name="OP">AND</field>
+            <value name="A">
+              <block type="logic_compare" id="hl-below-tp">
+                <field name="OP">LT</field>
+                <value name="A"><block type="total_profit" id="hl-after-profit-a"></block></value>
+                <value name="B"><block type="math_number" id="hl-after-tp"><field name="NUM">10</field></block></value>
+              </block>
+            </value>
+            <value name="B">
+              <block type="logic_compare" id="hl-above-sl">
+                <field name="OP">GT</field>
+                <value name="A"><block type="total_profit" id="hl-after-profit-b"></block></value>
+                <value name="B"><block type="math_number" id="hl-after-sl"><field name="NUM">-20</field></block></value>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0"><block type="trade_again" id="hl-repeat"></block></statement>
+      </block>
+    </statement>
+  </block>
+</xml>
