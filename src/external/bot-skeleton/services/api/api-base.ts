@@ -66,6 +66,10 @@ class APIBase {
     common_store: CommonStore | undefined;
     reconnection_attempts: number = 0;
 
+    // Keep stable listener references so forced reconnects can detach the old socket handlers.
+    private readonly socketOpenHandler = () => this.onsocketopen();
+    private readonly socketCloseHandler = () => this.onsocketclose();
+
     // Constants for timeouts - extracted magic numbers for better maintainability
     private readonly ACTIVE_SYMBOLS_TIMEOUT_MS = 10000; // 10 seconds
     private readonly ENRICHMENT_TIMEOUT_MS = 10000; // 10 seconds
@@ -168,14 +172,14 @@ class APIBase {
                 ApiHelpers.disposeInstance();
                 setConnectionStatus(CONNECTION_STATUS.CLOSED);
                 this.api.disconnect();
-                this.api.connection.removeEventListener('open', this.onsocketopen.bind(this));
-                this.api.connection.removeEventListener('close', this.onsocketclose.bind(this));
+                this.api.connection.removeEventListener('open', this.socketOpenHandler);
+                this.api.connection.removeEventListener('close', this.socketCloseHandler);
             }
 
             this.api = await generateDerivApiInstance();
 
-            this.api?.connection.addEventListener('open', this.onsocketopen.bind(this));
-            this.api?.connection.addEventListener('close', this.onsocketclose.bind(this));
+            this.api?.connection.addEventListener('open', this.socketOpenHandler);
+            this.api?.connection.addEventListener('close', this.socketCloseHandler);
 
             // Store the current account ID used for this WebSocket connection
             // This will be used to check if we need to regenerate the connection when the tab becomes active
