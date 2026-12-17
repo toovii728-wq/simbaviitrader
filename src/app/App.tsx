@@ -81,30 +81,41 @@ function App() {
 
         const handleCallback = async () => {
             try {
+                setOauthStatus({ stage: 'Verifying Deriv login…' });
                 const authInfo = await handleOAuthCallback(window.location.href, {
                     clientId: process.env.NEXT_PUBLIC_DERIV_APP_ID || '',
                     redirectUri: window.location.origin,
                     scopes: 'trade',
                 });
 
+                if (!authInfo?.access_token) {
+                    throw new Error('Deriv did not return an access token. Please try signing in again.');
+                }
+
+                setOauthStatus({ stage: 'Loading your Deriv accounts…' });
                 const { DerivWSAccountsService } = await import('@/services/derivws-accounts.service');
                 const accounts = await DerivWSAccountsService.fetchAccountsList(authInfo.access_token);
 
-                if (accounts && accounts.length > 0) {
-                    DerivWSAccountsService.storeAccounts(accounts);
-                    const firstAccount = accounts[0];
-                    localStorage.setItem('active_loginid', firstAccount.account_id);
-                    const isDemo =
-                        firstAccount.account_id.startsWith('VRT') || firstAccount.account_id.startsWith('VRTC');
-                    localStorage.setItem('account_type', isDemo ? 'demo' : 'real');
-
-                    const { api_base } = await import('@/external/bot-skeleton');
-                    await api_base.init(true);
-                } else {
-                    console.error('No accounts returned after authentication');
+                if (!accounts || accounts.length === 0) {
+                    throw new Error('Login was verified, but Deriv returned no trading accounts.');
                 }
+
+                DerivWSAccountsService.storeAccounts(accounts);
+                const requestedLoginId = localStorage.getItem('active_loginid');
+                const selectedAccount = (requestedLoginId && accounts.find(account => account.account_id === requestedLoginId)) || accounts[0];
+                localStorage.setItem('active_loginid', selectedAccount.account_id);
+                const isDemo =
+                    selectedAccount.account_id.startsWith('VRT') || selectedAccount.account_id.startsWith('VRTC');
+                localStorage.setItem('account_type', isDemo ? 'demo' : 'real');
+
+                setOauthStatus({ stage: 'Deriv account received. Connecting to the trading server…' });
+                const { api_base } = await import('@/external/bot-skeleton');
+                await api_base.init(true);
+                setOauthStatus({ stage: 'Deriv login details received. Finishing connection…' });
             } catch (error) {
                 console.error('OAuth callback error:', error);
+                const message = error instanceof Error ? error.message : 'An unexpected error occurred during Deriv login.';
+                setOauthStatus({ stage: 'Deriv login could not be completed.', error: message });
             } finally {
                 cleanupUrl(window.location.origin);
             }
@@ -113,7 +124,48 @@ function App() {
         handleCallback();
     }, []);
 
-    return <RouterProvider router={router} />;
+    return (
+        <>
+            <RouterProvider router={router} />
+            {oauthStatus && (
+                <div
+                    role='status'
+                    aria-live='polite'
+                    style={{
+                        position: 'fixed',
+                        zIndex: 10000,
+                        left: 12,
+                        right: 12,
+                        bottom: 16,
+                        maxWidth: 560,
+                        margin: '0 auto',
+                        padding: '14px 16px',
+                        borderRadius: 12,
+                        background: oauthStatus.error ? '#3b171d' : '#17251f',
+                        color: '#fff',
+                        border: `1px solid ${oauthStatus.error ? '#d65b68' : '#4c9b72'}`,
+                        boxShadow: '0 8px 28px rgba(0,0,0,.35)',
+                        fontSize: 14,
+                    }}
+                >
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{oauthStatus.stage}</div>
+                    {oauthStatus.error && <div>{oauthStatus.error}</div>}
+                    {oauthStatus.error && (
+                        <button
+                            type='button'
+                            onClick={() => {
+                                setOauthStatus(null);
+                                window.location.assign(window.location.origin);
+                            }}
+                            style={{ marginTop: 10, padding: '8px 12px', borderRadius: 8, border: 0, cursor: 'pointer' }}
+                        >
+                            Try Deriv login again
+                        </button>
+                    )}
+                </div>
+            )}
+        </>
+    );
 }
 
 export default App;
