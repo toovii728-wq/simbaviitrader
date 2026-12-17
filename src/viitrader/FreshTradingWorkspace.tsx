@@ -110,6 +110,12 @@ const FreshTradingWorkspace = observer(() => {
         return () => window.removeEventListener('simbavii:clear-workspace-transactions', clearWorkspaceTransactions);
     }, []);
 
+    useEffect(() => {
+        setTransactions([]);
+        setTradeResults([]);
+        setTradeStatus('');
+    }, [client?.loginid]);
+
     const markets = useMemo<Market[]>(() => {
         const raw = Array.isArray(api_base.active_symbols) ? api_base.active_symbols : [];
         const live = raw.filter((x: any) => /volatility|boom|crash|step/i.test(x.display_name ?? x.market_display_name ?? ''))
