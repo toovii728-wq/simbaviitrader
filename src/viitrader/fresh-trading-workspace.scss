@@ -148,3 +148,39 @@
 .fresh-analysis-ticks span.current{border-color:#ef626f;background:#ef626f20;color:#ff8790}
 .fresh-analysis-ticks em{color:#ffffff85;font-size:9px;font-style:normal}
 @media(max-width:600px){.fresh-analysis-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.fresh-analysis-overview>span{grid-column:1/-1}.fresh-analysis-card{padding:12px}.fresh-analysis-digit-grid{gap:3px}.fresh-analysis-digit-grid>div>i{height:62px}.fresh-analysis-digit-grid span{font-size:10px}.fresh-analysis-digit-grid em{font-size:6px}.fresh-analysis-legend{font-size:7px;flex-direction:column}.fresh-analysis-metric{gap:9px}.fresh-analysis-metric span{font-size:8px}}
+
+
+/* Mobile-first fit and live transaction cards */
+.fresh-app-main,.fresh-tool-panel,.fresh-transactions{min-width:0;max-width:100%}
+.fresh-transaction-list{display:grid;gap:10px;margin-top:18px}
+.fresh-transaction-list article{min-width:0;padding:15px;border:1px solid #ffffff20;border-radius:7px;background:#17131c}
+.fresh-transaction-list article header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.fresh-transaction-list article header b{font-size:11px;overflow-wrap:anywhere}
+.fresh-transaction-list article header strong{color:#f3d66b;font-size:12px;white-space:nowrap}
+.fresh-transaction-list article header strong.is-profit{color:#79e8b1}
+.fresh-transaction-list article header strong.is-loss{color:#ff8790}
+.fresh-transaction-list article>div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #ffffff12;font-size:9px}
+.fresh-transaction-list article>div span{color:#ffffff78;letter-spacing:.08em}
+.fresh-transaction-list article>div b{text-align:right;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .fresh-platform{width:100%;min-width:0;overflow-x:hidden}
+  .fresh-app-main{width:100%;padding:15px 12px 32px}
+  .fresh-app-header{gap:8px;padding-bottom:15px}
+  .fresh-app-header h1{font-size:21px}
+  .fresh-api-pill{padding:7px 9px;font-size:7px;white-space:nowrap}
+  .fresh-tool-panel{padding-top:22px}
+  .fresh-tool-panel>p{font-size:11px}
+  .fresh-tool-panel select,.fresh-trade-fields input,.fresh-trade-fields select{width:100%;max-width:100%;min-width:0;min-height:42px}
+  .fresh-trade-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .fresh-trade-action{width:100%;min-height:46px}
+  .fresh-bulk-market-list{grid-template-columns:1fr}
+  .fresh-transaction-list article{padding:12px}
+  .fresh-native-builder{max-width:calc(100vw - 24px);overflow:auto}
+}
+@media(max-width:380px){
+  .fresh-trade-fields{grid-template-columns:1fr}
+  .fresh-sidebar{padding:10px}
+  .fresh-sidebar nav button{padding:0 9px;font-size:8px}
+  .fresh-app-main{padding-left:9px;padding-right:9px}
+  .fresh-analysis-overview strong{font-size:16px}
+}
