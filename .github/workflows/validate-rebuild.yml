@@ -35,13 +35,17 @@ jobs:
         run: |
           python - <<'PY'
           import xml.etree.ElementTree as ET
-          for path in (
-              "public/free-bots/high-tick-only.xml",
-              "public/free-bots/low-tick-only.xml",
-          ):
+          expected_purchases = {
+              "public/free-bots/high-tick-only.xml": "TICKHIGH",
+              "public/free-bots/low-tick-only.xml": "TICKLOW",
+          }
+          namespace = {"b": "https://developers.google.com/blockly/xml"}
+          for path, expected in expected_purchases.items():
               root = ET.parse(path).getroot()
-              purchases = root.findall(".//block[@type='purchase']")
+              purchases = root.findall(".//b:block[@type='purchase']", namespace)
               assert len(purchases) == 1, f"{path} must contain exactly one purchase block"
+              field = purchases[0].find("./b:field[@name='PURCHASE_LIST']", namespace)
+              assert field is not None and field.text == expected, f"{path} must buy {expected}"
           PY
       - name: Type-check
         run: npm run type-check
