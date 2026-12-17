@@ -67,7 +67,12 @@ class APIBase {
     reconnection_attempts: number = 0;
 
     // Keep stable listener references so forced reconnects can detach the old socket handlers.
-    private readonly socketOpenHandler = () => this.onsocketopen();
+    private socketOpenHandledForApi: TApiBaseApi | null = null;
+    private readonly socketOpenHandler = () => {
+        if (!this.api || this.socketOpenHandledForApi === this.api) return;
+        this.socketOpenHandledForApi = this.api;
+        this.onsocketopen();
+    };
     private readonly socketCloseHandler = () => this.onsocketclose();
 
     // Constants for timeouts - extracted magic numbers for better maintainability
@@ -179,9 +184,13 @@ class APIBase {
             }
 
             this.api = await generateDerivApiInstance();
+            this.socketOpenHandledForApi = null;
 
             this.api?.connection.addEventListener('open', this.socketOpenHandler);
             this.api?.connection.addEventListener('close', this.socketCloseHandler);
+            // generateDerivApiInstance can return a socket that has already opened.
+            // In that case the open event happened before our listener was attached.
+            if (this.api?.connection.readyState === 1) this.socketOpenHandler();
 
             // Store the current account ID used for this WebSocket connection
             // This will be used to check if we need to regenerate the connection when the tab becomes active
