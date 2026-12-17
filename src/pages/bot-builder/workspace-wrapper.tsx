@@ -2,7 +2,7 @@ import React from 'react';
 import { observer } from 'mobx-react-lite';
 import Flyout from '@/components/flyout';
 import Journal from '@/components/journal';
-import RunPanel, { StatisticsSummary } from '@/components/run-panel/run-panel';
+import { StatisticsSummary } from '@/components/run-panel/run-panel';
 import Summary from '@/components/summary';
 import Tabs from '@/components/shared_ui/tabs';
 import Transactions from '@/components/transactions';
@@ -80,7 +80,6 @@ const WorkspaceWrapper = observer(() => {
                 </div>
                 <Flyout />
                 <StopBotModal />
-                <RunPanel />
             </React.Fragment>
         );
 
