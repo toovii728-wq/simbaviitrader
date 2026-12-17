@@ -168,6 +168,23 @@ const FreshTradingWorkspace = observer(() => {
         } finally { setTradeBusy(false); }
     };
 
+    const executeSignalTrade = async (row: (typeof scanRows)[number], strategy: AiStrategy, entryDigit: number) => {
+        if (quotes[row.symbol]?.lastDigit !== entryDigit) {
+            setTradeStatus(`Waiting for entry digit ${entryDigit} on ${row.symbol}. No trade was placed.`);
+            return;
+        }
+        setTradeBusy(true);
+        setTradeStatus('Submitting the AI scanner signal to Deriv…');
+        try {
+            const contract: TradeContract = strategy === 'OVER2' ? 'OVER' : strategy === 'UNDER7' ? 'UNDER' : strategy;
+            const prediction = strategy === 'OVER2' ? 2 : strategy === 'UNDER7' ? 7 : Number(tradePrediction);
+            const result = await placeDerivTrade({ symbol: row.symbol, contract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction });
+            setTradeStatus(`Signal trade purchased on ${row.symbol}. Contract ID: ${result.contract_id}`);
+        } catch (error) {
+            setTradeStatus(error instanceof Error ? error.message : 'Signal trade could not be placed.');
+        } finally { setTradeBusy(false); }
+    };
+
     const executeBulkTrades = async () => {
         if (!bulkSymbols.length) { setTradeStatus('Select at least one market.'); return; }
         if (!window.confirm(`Place ${bulkSymbols.length} separate ${tradeContract} trade(s) using ${risk.stake} ${client.currency || 'USD'} each?`)) return;
@@ -317,6 +334,10 @@ const FreshTradingWorkspace = observer(() => {
                                 {scanMode === 'OVER_UNDER' && row.under && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'UNDER7', row.middle.digit)}>LOAD TO BOT BUILDER · UNDER 7 · ENTRY {row.middle.digit}</button>}
                                 {scanMode === 'EVEN_ODD' && row.even && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'EVEN', row.lowOdd.digit)}>LOAD TO BOT BUILDER · EVEN · RED ENTRY {row.lowOdd.digit}</button>}
                                 {scanMode === 'EVEN_ODD' && row.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'ODD', row.lowEven.digit)}>LOAD TO BOT BUILDER · ODD · RED ENTRY {row.lowEven.digit}</button>}
+                                {scanMode === 'OVER_UNDER' && row.over && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.middle.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'OVER2', row.middle.digit)}>{quotes[row.symbol]?.lastDigit === row.middle.digit ? 'TRADE SIGNAL · OVER 2' : `WAITING FOR ENTRY DIGIT ${row.middle.digit}`}</button>}
+                                {scanMode === 'OVER_UNDER' && row.under && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.middle.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'UNDER7', row.middle.digit)}>{quotes[row.symbol]?.lastDigit === row.middle.digit ? 'TRADE SIGNAL · UNDER 7' : `WAITING FOR ENTRY DIGIT ${row.middle.digit}`}</button>}
+                                {scanMode === 'EVEN_ODD' && row.even && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.lowOdd.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'EVEN', row.lowOdd.digit)}>{quotes[row.symbol]?.lastDigit === row.lowOdd.digit ? 'TRADE SIGNAL · EVEN' : `WAITING FOR ENTRY DIGIT ${row.lowOdd.digit}`}</button>}
+                                {scanMode === 'EVEN_ODD' && row.odd && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.lowEven.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'ODD', row.lowEven.digit)}>{quotes[row.symbol]?.lastDigit === row.lowEven.digit ? 'TRADE SIGNAL · ODD' : `WAITING FOR ENTRY DIGIT ${row.lowEven.digit}`}</button>}
                             </div>;
                         })}
                     </div>
