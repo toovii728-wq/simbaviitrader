@@ -598,7 +598,7 @@ const FreshTradingWorkspace = observer(() => {
                         <div><span>ENTRY SPOT</span><b>{Number.isFinite(item.entrySpot) ? item.entrySpot : '—'}</b></div><div><span>CURRENT / EXIT</span><b>{Number.isFinite(item.exitSpot) ? item.exitSpot : Number.isFinite(item.currentSpot) ? item.currentSpot : '—'}</b></div>
                     </article>)}</div> : <div className='fresh-empty'>No trades yet. Run a trade and its transaction will appear here.</div>}
                 </section> :
-                tab === 'Bot Builder' ? <div className='fresh-native-builder'><BotBuilder /></div> :
+                tab === 'Bot Builder' ? null :
                 tab === 'Dashboard' ? <>
                     <section className='fresh-welcome'><div><small>YOUR TRADING COMMAND CENTRE</small><h2>Welcome back.</h2><p>Your Deriv account is connected. Choose a tool to begin.</p></div><b>S</b></section>
                     <div className='fresh-section-title'><h2>Market watch</h2><small>LIVE TICKS FROM DERIV</small></div>
@@ -691,6 +691,12 @@ const FreshTradingWorkspace = observer(() => {
                     </div>
                 </section>}
             </section>
+            <div
+                className={`fresh-native-builder ${tab === 'Bot Builder' ? 'is-active' : 'is-suspended'}`}
+                aria-hidden={tab !== 'Bot Builder'}
+            >
+                <BotBuilder />
+            </div>
         </main>
         <RunPanel />
         </>
