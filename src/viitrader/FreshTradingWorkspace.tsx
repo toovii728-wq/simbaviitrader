@@ -10,12 +10,13 @@ import BotBuilder from '@/pages/bot-builder/bot-builder';
 import { buildAiStrategyXml, type AiStrategy } from './ai-strategy-xml';
 import './fresh-trading-workspace.scss';
 
-type Tab = 'Dashboard' | 'Free Bots' | 'Analysis Tool' | 'AI Scanner' | 'Manual Trading' | 'Bulk Trade' | 'Charts' | 'Bot Builder' | 'Tutorials';
+type Tab = 'Dashboard' | 'Free Bots' | 'Analysis Tool' | 'AI Scanner' | 'Manual Trading' | 'Bulk Trade' | 'Transactions' | 'Charts' | 'Bot Builder' | 'Tutorials';
 type Market = { symbol: string; name: string };
 type Quote = { symbol: string; name: string; quote: number; lastDigit: number; pipSize: number; epoch: number };
 type TradeContract = 'EVEN' | 'ODD' | 'OVER' | 'UNDER' | 'MATCHES' | 'DIFFERS';
 type TradeResult = { symbol: string; contractId?: number; error?: string };
-const NAV: Tab[] = ['Dashboard', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Manual Trading', 'Bulk Trade', 'Charts', 'Bot Builder', 'Tutorials'];
+type LiveTransaction = { contractId: number; symbol: string; contractType: string; buyPrice?: number; payout?: number; profit?: number; status: string; entrySpot?: number; currentSpot?: number; exitSpot?: number };
+const NAV: Tab[] = ['Dashboard', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Manual Trading', 'Bulk Trade', 'Transactions', 'Charts', 'Bot Builder', 'Tutorials'];
 const FALLBACK: Market[] = [
     { symbol: 'R_10', name: 'Volatility 10 Index' }, { symbol: 'R_25', name: 'Volatility 25 Index' },
     { symbol: 'R_50', name: 'Volatility 50 Index' }, { symbol: 'R_75', name: 'Volatility 75 Index' },
@@ -83,6 +84,7 @@ const FreshTradingWorkspace = observer(() => {
     const [tradeBusy, setTradeBusy] = useState(false);
     const [tradeStatus, setTradeStatus] = useState('');
     const [tradeResults, setTradeResults] = useState<TradeResult[]>([]);
+    const [transactions, setTransactions] = useState<LiveTransaction[]>([]);
 
     const markets = useMemo<Market[]>(() => {
         const raw = Array.isArray(api_base.active_symbols) ? api_base.active_symbols : [];
@@ -194,6 +196,47 @@ const FreshTradingWorkspace = observer(() => {
         };
     }, [connectionStatus, loggedIn, markets]);
 
+    useEffect(() => {
+        const api = api_base.api;
+        if (!loggedIn || !api) return undefined;
+        const stream = api.onMessage?.();
+        const listener = stream?.subscribe((message: any) => {
+            const data = message?.data ?? message;
+            if (data?.msg_type !== 'proposal_open_contract' || !data.proposal_open_contract) return;
+            const contract = data.proposal_open_contract;
+            const contractId = Number(contract.contract_id);
+            if (!Number.isFinite(contractId)) return;
+            setTransactions(current => [{
+                contractId,
+                symbol: String(contract.underlying ?? '—'),
+                contractType: String(contract.contract_type ?? 'CONTRACT'),
+                buyPrice: Number(contract.buy_price),
+                payout: Number(contract.payout),
+                profit: Number(contract.profit),
+                status: contract.status ? String(contract.status).toUpperCase() : (contract.is_sold ? 'SOLD' : 'OPEN'),
+                entrySpot: Number(contract.entry_tick ?? contract.entry_spot),
+                currentSpot: Number(contract.current_spot),
+                exitSpot: Number(contract.exit_tick ?? contract.exit_spot),
+            }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
+        });
+        return () => listener?.unsubscribe?.();
+    }, [loggedIn, connectionStatus]);
+
+    const watchTrade = (trade: any, symbol: string, contract: TradeContract) => {
+        const contractId = Number(trade.contract_id);
+        if (!contractId) return;
+        setTransactions(current => [{
+            contractId, symbol, contractType: contract, buyPrice: Number(trade.buy_price),
+            payout: Number(trade.payout), profit: 0, status: 'OPEN · WAITING FOR LIVE UPDATES',
+        }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
+        const api = api_base.api;
+        if (api) {
+            void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+                proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
+            }).catch((error: any) => console.warn('[Transactions] Subscription failed', error));
+        }
+    };
+
     const quoteList = useMemo(() => markets.map(x => quotes[x.symbol]).filter(Boolean), [markets, quotes]);
     const selectedQuote = quotes[selected] ?? quoteList[0];
     const selectedDigits = digitHistory[selected] ?? [];
@@ -237,6 +280,7 @@ const FreshTradingWorkspace = observer(() => {
         try {
             const result = await placeDerivTrade({ symbol: selected, contract: tradeContract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction: Number(tradePrediction) });
             setTradeResults([{ symbol: selected, contractId: result.contract_id }]);
+            watchTrade(result, selected, tradeContract);
             setTradeStatus(`Trade purchased successfully. Contract ID: ${result.contract_id}`);
         } catch (error) {
             setTradeStatus(error instanceof Error ? error.message : 'Trade could not be placed.');
@@ -254,6 +298,7 @@ const FreshTradingWorkspace = observer(() => {
             const contract: TradeContract = strategy === 'OVER2' ? 'OVER' : strategy === 'UNDER7' ? 'UNDER' : strategy;
             const prediction = strategy === 'OVER2' ? 2 : strategy === 'UNDER7' ? 7 : Number(tradePrediction);
             const result = await placeDerivTrade({ symbol: row.symbol, contract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction });
+            watchTrade(result, row.symbol, contract);
             setTradeStatus(`Signal trade purchased on ${row.symbol}. Contract ID: ${result.contract_id}`);
         } catch (error) {
             setTradeStatus(error instanceof Error ? error.message : 'Signal trade could not be placed.');
@@ -271,6 +316,7 @@ const FreshTradingWorkspace = observer(() => {
             try {
                 const result = await placeDerivTrade({ symbol, contract: tradeContract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction: Number(tradePrediction) });
                 results.push({ symbol, contractId: result.contract_id });
+                watchTrade(result, symbol, tradeContract);
             } catch (error) {
                 results.push({ symbol, error: error instanceof Error ? error.message : 'Trade failed.' });
             }
@@ -359,6 +405,14 @@ const FreshTradingWorkspace = observer(() => {
             </aside>
             <section className='fresh-app-main'>
                 <header className='fresh-app-header'><div><small>SIMBAVII TRADER / WORKSPACE</small><h1>{tab}</h1></div><span className='fresh-api-pill'><i />{connectionStatus === CONNECTION_STATUS.OPENED ? 'LIVE API' : 'RECONNECTING'}</span></header>
+                {tab === 'Transactions' ? <section className='fresh-tool-panel fresh-transactions'><small>LIVE DERIV CONTRACT UPDATES</small><h2>Transactions</h2><p>Trades from Manual Trading, Bulk Trade and AI Scanner appear here. Deriv sends live contract status and final profit or loss.</p>
+                    {transactions.length ? <div className='fresh-transaction-list'>{transactions.map(item => <article key={item.contractId}>
+                        <header><b>{item.contractType} · {item.symbol}</b><strong className={item.profit !== undefined && item.profit > 0 ? 'is-profit' : item.profit !== undefined && item.profit < 0 ? 'is-loss' : ''}>{item.profit === undefined ? '—' : (item.profit > 0 ? '+' : '') + item.profit.toFixed(2)} {client.currency || 'USD'}</strong></header>
+                        <div><span>CONTRACT ID</span><b>{item.contractId}</b></div><div><span>STATUS</span><b>{item.status}</b></div>
+                        <div><span>BUY PRICE</span><b>{Number.isFinite(item.buyPrice) ? item.buyPrice!.toFixed(2) : '—'}</b></div><div><span>PAYOUT</span><b>{Number.isFinite(item.payout) ? item.payout!.toFixed(2) : '—'}</b></div>
+                        <div><span>ENTRY SPOT</span><b>{Number.isFinite(item.entrySpot) ? item.entrySpot : '—'}</b></div><div><span>CURRENT / EXIT</span><b>{Number.isFinite(item.exitSpot) ? item.exitSpot : Number.isFinite(item.currentSpot) ? item.currentSpot : '—'}</b></div>
+                    </article>)}</div> : <div className='fresh-empty'>No trades yet. Run a trade and its transaction will appear here.</div>}
+                </section> :
                 {tab === 'Bot Builder' ? <div className='fresh-native-builder'><BotBuilder /></div> :
                 tab === 'Dashboard' ? <>
                     <section className='fresh-welcome'><div><small>YOUR TRADING COMMAND CENTRE</small><h2>Welcome back.</h2><p>Your Deriv account is connected. Choose a tool to begin.</p></div><b>S</b></section>
