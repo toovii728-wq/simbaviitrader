@@ -257,7 +257,7 @@ const FreshTradingWorkspace = observer(() => {
                 }
             });
         };
-    }, [loggedIn, connectionStatus]);
+    }, [loggedIn, connectionStatus, markets]);
 
     const watchTrade = (trade: any, symbol: string, contract: TradeContract) => {
         const contractId = Number(trade.contract_id);
