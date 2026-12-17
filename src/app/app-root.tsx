@@ -38,6 +38,10 @@ const AppRoot = () => {
     useEffect(() => {
         let mounted = true;
         const initializeApi = async () => {
+            // OAuth callback in App.tsx owns the first authenticated socket initialization.
+            // Avoid opening an unauthenticated socket here and immediately replacing it
+            // during the callback, which can race Deriv's authorize handshake on mobile.
+            if (new URLSearchParams(window.location.search).has('code')) return;
             if (api_base_initialized.current) return;
             try {
                 await api_base.init();
