@@ -106,38 +106,91 @@ const FreshTradingWorkspace = observer(() => {
     }, []);
 
     useEffect(() => {
-        if (!loggedIn || connectionStatus !== CONNECTION_STATUS.OPENED || !api_base.api) return undefined;
-        const symbols = markets;
-        const subscriptions: Promise<any>[] = [];
-        const listener = api_base.api.onMessage()?.subscribe(({ data }: any) => {
-            if (data?.msg_type === 'active_symbols') { setMarketRefresh(value => value + 1); return; }
+        const api = api_base.api;
+        if (!loggedIn || connectionStatus !== CONNECTION_STATUS.OPENED || !api) return undefined;
+
+        let disposed = false;
+        const subscribedIds = new Set<string>();
+        const symbols = [...new Set(markets.map(item => item.symbol).filter(Boolean))];
+        const messageStream = api.onMessage?.();
+        const listener = messageStream?.subscribe((message: any) => {
+            // Deriv messages are delivered as { data }; tolerate a direct payload too.
+            const data = message?.data ?? message;
+            if (data?.msg_type === 'active_symbols') {
+                setMarketRefresh(value => value + 1);
+                return;
+            }
             if (data?.msg_type !== 'tick' || !data.tick?.symbol) return;
+
             const tick = data.tick;
             const symbol = String(tick.symbol);
             const quote = Number(tick.quote);
             if (!Number.isFinite(quote)) return;
-            const pipSize = Math.max(0, Math.min(8, Number(tick.pip_size ?? 2)));
-            const digits = quote.toFixed(pipSize).replace('.', '').replace('-', '');
-            setDigitHistory(current => ({ ...current, [symbol]: [...(current[symbol] ?? []), Number(digits.slice(-1))].slice(-SCAN_TICKS) }));
-            setQuoteHistory(current => ({ ...current, [symbol]: [...(current[symbol] ?? []), quote].slice(-SCAN_TICKS) }));
+
+            const rawPipSize = Number(tick.pip_size);
+            const pipSize = Number.isFinite(rawPipSize) ? Math.max(0, Math.min(8, rawPipSize)) : 2;
+            const lastDigit = Number(quote.toFixed(pipSize).replace('.', '').replace('-', '').slice(-1));
+            if (!Number.isInteger(lastDigit)) return;
+
+            setDigitHistory(current => ({
+                ...current,
+                [symbol]: [...(current[symbol] ?? []), lastDigit].slice(-SCAN_TICKS),
+            }));
+            setQuoteHistory(current => ({
+                ...current,
+                [symbol]: [...(current[symbol] ?? []), quote].slice(-SCAN_TICKS),
+            }));
             setQuotes(current => ({
                 ...current,
                 [symbol]: {
-                    symbol, name: symbols.find(x => x.symbol === symbol)?.name ?? symbol,
-                    quote, lastDigit: Number(digits.slice(-1)), pipSize, epoch: Number(tick.epoch ?? Date.now() / 1000),
+                    symbol,
+                    name: markets.find(item => item.symbol === symbol)?.name ?? symbol,
+                    quote,
+                    lastDigit,
+                    pipSize,
+                    epoch: Number(tick.epoch ?? Date.now() / 1000),
                 },
             }));
         });
-        symbols.forEach(item => {
-            const pending = api_base.api?.send({ ticks: item.symbol, subscribe: 1 });
-            if (pending && typeof pending.then === 'function') subscriptions.push(pending.catch(() => undefined));
-        });
+
+        // Subscribe one by one and retain each subscription ID so cleanup can
+        // reliably forget it. Parallel fire-and-forget requests can race cleanup.
+        const subscribeToMarkets = async () => {
+            for (const symbol of symbols) {
+                if (disposed) break;
+                try {
+                    const response = await (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+                        ticks: symbol,
+                        subscribe: 1,
+                    });
+                    if (disposed) {
+                        const lateId = response?.subscription?.id;
+                        if (lateId) api.send({ forget: lateId });
+                        break;
+                    }
+                    if (response?.error) {
+                        console.warn('[Analysis Tool] Tick subscription failed for', symbol, response.error.message);
+                        continue;
+                    }
+                    const id = response?.subscription?.id;
+                    if (id) subscribedIds.add(String(id));
+                } catch (error) {
+                    if (!disposed) console.warn('[Analysis Tool] Tick subscription failed for', symbol, error);
+                }
+            }
+        };
+
+        void subscribeToMarkets();
+
         return () => {
+            disposed = true;
             listener?.unsubscribe?.();
-            subscriptions.forEach(pending => pending.then((result: any) => {
-                const id = result?.subscription?.id;
-                if (id) api_base.api?.send({ forget: id });
-            }).catch(() => undefined));
+            subscribedIds.forEach(id => {
+                try { api.send({ forget: id }); } catch (error) {
+                    console.warn('[Analysis Tool] Unable to forget tick subscription', id, error);
+                }
+            });
+            subscribedIds.clear();
         };
     }, [connectionStatus, loggedIn, markets]);
 
