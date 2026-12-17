@@ -73,6 +73,7 @@ const FreshTradingWorkspace = observer(() => {
     const [quoteHistory, setQuoteHistory] = useState<Record<string, number[]>>({});
     const [marketRefresh, setMarketRefresh] = useState(0);
     const [scanMode, setScanMode] = useState<'OVER_UNDER' | 'EVEN_ODD'>('OVER_UNDER');
+    const [hasScanned, setHasScanned] = useState(false);
     const [risk, setRisk] = useState({ takeProfit: '10', stopLoss: '20', stake: '1', durationTicks: '1' });
     const [loadError, setLoadError] = useState('');
     const [selected, setSelected] = useState('R_75');
@@ -298,7 +299,7 @@ const FreshTradingWorkspace = observer(() => {
         const highOddDigit = ODD_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
         const highEvenDigit = EVEN_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
         const middle = [3, 4, 5, 6, 7, 8].map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[1];
-        const hasSamples = samples.length > 0;
+        const hasSamples = samples.length >= 100;
         const over = hasSamples && p[0] < 10 && p[1] < 10 && p[2] < 10 && [7, 8, 9].every(d => p[d] > 10.5);
         const under = hasSamples && [7, 8, 9].every(d => p[d] < 10) && [0, 1, 2].every(d => p[d] > 10.5);
         const even = hasSamples && highOddDigit.pct >= 11.5 && lowOdd.pct < highOddDigit.pct;
@@ -306,6 +307,13 @@ const FreshTradingWorkspace = observer(() => {
         const ready = scanMode === 'OVER_UNDER' ? over || under : even || odd;
         return { ...market, samples: samples.length, p, lowOdd, lowEven, highOddDigit, highEvenDigit, middle, over, under, even, odd, ready };
     });
+    const bestScanRow = scanRows.filter(row => row.ready).sort((a, b) => {
+        const score = (row: (typeof scanRows)[number]) => scanMode === 'OVER_UNDER'
+            ? Math.max(row.over ? Math.min(10 - row.p[0], 10 - row.p[1], 10 - row.p[2], row.p[7] - 10.5, row.p[8] - 10.5, row.p[9] - 10.5) : -1,
+                row.under ? Math.min(10 - row.p[7], 10 - row.p[8], 10 - row.p[9], row.p[0] - 10.5, row.p[1] - 10.5, row.p[2] - 10.5) : -1)
+            : Math.max(row.even ? row.highOddDigit.pct - 11.5 : -1, row.odd ? row.highEvenDigit.pct - 11.5 : -1);
+        return score(b) - score(a);
+    })[0];
     const executeManualTrade = async () => {
         setTradeBusy(true);
         setTradeStatus('Requesting a trade proposal from Deriv…');
@@ -454,85 +462,52 @@ const FreshTradingWorkspace = observer(() => {
                     <div className='fresh-section-title'><h2>Explore tools</h2><small>SELECT A WORKSPACE</small></div>
                     <div className='fresh-tool-grid'>{NAV.filter(x => x !== 'Dashboard').map((item, i) => <button key={item} onClick={() => chooseTab(item)}><i>{String(i + 1).padStart(2, '0')}</i><b>{item}</b><span>↗</span></button>)}</div>
                 </> :
-                tab === 'Analysis Tool' ? <section className='fresh-tool-panel fresh-analysis-tool'>
-                    <small>LIVE DERIV MARKET INTELLIGENCE</small><h2>Market Analysis</h2>
-                    <p>Live tick analysis powered by your connected Deriv account. The red pointer marks the actual last digit from the latest tick. Historical frequencies describe past ticks and do not predict the next result.</p>
-                    <label>SELECT MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select>
-                    <div className='fresh-analysis-overview'>
-                        <div><small>CURRENT QUOTE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for live tick…'}</strong></div>
-                        <div><small>LAST DIGIT</small><strong className='fresh-current-digit'>{selectedLastDigit ?? '—'}</strong></div>
-                        <div><small>TICKS COLLECTED</small><strong>{selectedDigits.length}/1000</strong></div>
-                        <span className={connectionStatus === CONNECTION_STATUS.OPENED ? 'is-live' : ''}>{connectionStatus === CONNECTION_STATUS.OPENED ? '● DERIV LIVE FEED' : '○ WAITING FOR DERIV CONNECTION'}</span>
+                tab === 'Analysis Tool' ? <section className='fresh-tool-panel fresh-analysis-tool fresh-analysis-reference'>
+                    <div className='reference-analysis-top'><div><small>LIVE ANALYSIS</small><h2>Digit Distribution</h2></div><label>TICKS <select value={1000} aria-label='Ticks sample'><option value='1000'>1000</option></select></label></div>
+                    <div className='reference-analysis-summary'><div><small>SELECTED MARKET</small><strong>{markets.find(x => x.symbol === selected)?.name ?? selected}</strong><em>{selected}</em></div><div><small>CURRENT PRICE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting…'}</strong></div></div>
+                    <label className='reference-market-select'>CHANGE MARKET <select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select></label>
+                    <div className='reference-digit-grid'>{selectedDigitPercentages.map((pct, digit) => <div className={selectedLastDigit === digit ? 'is-last-digit' : ''} key={digit}><span>{digit}</span><b>{pct.toFixed(1)}%</b><i>{selectedLastDigit === digit ? '▲' : ''}</i></div>)}</div>
+                    <div className='reference-recent-digits'>{selectedTickHistory.length ? selectedTickHistory.slice(0, 10).map((digit, index) => <span className={index === 0 ? 'current' : ''} key={index}>{digit}</span>) : <em>Waiting for live Deriv ticks…</em>}</div>
+                    <div className='reference-percentage-bars'>
+                        <div><span>EVEN <b>{evenPercent.toFixed(1)}%</b></span><span>ODD <b>{oddPercent.toFixed(1)}%</b></span><i><b style={{width: evenPercent + '%'}}/></i></div>
+                        <div><span>RISE <b>{risePercent.toFixed(1)}%</b></span><span>FALL <b>{fallPercent.toFixed(1)}%</b></span><i><b style={{width: risePercent + '%'}}/></i></div>
+                        <div><span>OVER 4 <b>{overPercent.toFixed(1)}%</b></span><span>UNDER 5 <b>{underPercent.toFixed(1)}%</b></span><i><b style={{width: overPercent + '%'}}/></i></div>
                     </div>
-                    <div className='fresh-analysis-card'>
-                        <div className='fresh-analysis-heading'><b>DIGIT DISTRIBUTION</b><small>0–9 · LIVE PERCENTAGE</small></div>
-                        <div className='fresh-analysis-digit-grid'>{selectedDigitPercentages.map((pct, digit) => <div className={selectedLastDigit === digit ? 'is-last-digit' : ''} key={digit}>
-                            <span>{digit}</span><i><b style={{height: Math.max(2, Math.min(100, pct * 5)) + '%'}} /></i><em>{pct.toFixed(1)}%</em>
-                            <strong aria-label={selectedLastDigit === digit ? 'Current last digit' : undefined}>{selectedLastDigit === digit ? '▲' : ''}</strong>
-                        </div>)}</div>
-                        <div className='fresh-analysis-legend'><span><i className='pointer-key' /> Red arrow = latest tick last digit</span><span>{selectedDigits.length} ticks in sample</span></div>
-                    </div>
-                    <div className='fresh-analysis-card'>
-                        <div className='fresh-analysis-heading'><b>MARKET PERCENTAGES</b><small>BASED ON COLLECTED TICKS</small></div>
-                        <div className='fresh-analysis-metric'><div><span>EVEN</span><b>{evenPercent.toFixed(1)}%</b><i><b style={{width: evenPercent + '%'}} /></i></div><div><span>ODD</span><b>{oddPercent.toFixed(1)}%</b><i><b style={{width: oddPercent + '%'}} /></i></div></div>
-                        <div className='fresh-analysis-metric'><div><span>OVER 4</span><b>{overPercent.toFixed(1)}%</b><i><b style={{width: overPercent + '%'}} /></i></div><div><span>UNDER 5</span><b>{underPercent.toFixed(1)}%</b><i><b style={{width: underPercent + '%'}} /></i></div></div>
-                        <div className='fresh-analysis-metric'><div><span>RISE</span><b>{risePercent.toFixed(1)}%</b><i><b style={{width: risePercent + '%'}} /></i></div><div><span>FALL</span><b>{fallPercent.toFixed(1)}%</b><i><b style={{width: fallPercent + '%'}} /></i></div></div>
-                    </div>
-                    <div className='fresh-analysis-card'>
-                        <div className='fresh-analysis-heading'><b>RECENT LAST DIGITS</b><small>NEWEST FIRST</small></div>
-                        <div className='fresh-analysis-ticks'>{selectedTickHistory.length ? selectedTickHistory.map((digit, index) => <span className={index === 0 ? 'current' : ''} key={index}>{digit}</span>) : <em>Waiting for the first Deriv tick…</em>}</div>
-                    </div>
+                    <div className='reference-analysis-foot'><span>{selectedDigits.length}/1000 TICKS COLLECTED</span><span>{connectionStatus === CONNECTION_STATUS.OPENED ? '● DERIV LIVE FEED' : '○ WAITING FOR CONNECTION'}</span></div>
+                    <p className='reference-disclaimer'>The red arrow identifies the latest tick's last digit. Percentages describe collected historical ticks; they do not predict or guarantee the next result.</p>
                 </section> :
-                tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner'>
-                    <small>LIVE TICK MARKET INTELLIGENCE</small>
+                tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner fresh-ai-compact'>
+                    <small>VOLATILITY MARKET SCANNER</small>
                     <h2>AI Scanner</h2>
-                    <p>Scans live ticks across available Volatility indices, including Volatility 1s markets when available. Signals can appear before the 1,000-tick target whenever the current sample meets the selected rules. A larger sample provides more context, not a guarantee.</p>
-                    <div className='fresh-mode-switch'>
-                        <button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => setScanMode('OVER_UNDER')}>OVER / UNDER</button>
-                        <button className={scanMode === 'EVEN_ODD' ? 'active' : ''} onClick={() => setScanMode('EVEN_ODD')}>EVEN / ODD</button>
+                    <p>Bonyeza SCAN kuchunguza Volatility indices zilizo na masharti bora kwa sasa.</p>
+                    <div className='fresh-ai-controls'>
+                        <div className='fresh-mode-switch'>
+                            <button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => { setScanMode('OVER_UNDER'); setHasScanned(false); }}>OVER / UNDER</button>
+                            <button className={scanMode === 'EVEN_ODD' ? 'active' : ''} onClick={() => { setScanMode('EVEN_ODD'); setHasScanned(false); }}>EVEN / ODD</button>
+                        </div>
+                        <button className='fresh-ai-scan-button' onClick={() => setHasScanned(true)} disabled={connectionStatus !== CONNECTION_STATUS.OPENED}>⌕ SCAN VOLATILITY</button>
                     </div>
-                    <div className='fresh-risk-inputs'>
-                        <label>TAKE PROFIT ({client.currency || 'USD'})<input type='number' min='0.01' step='0.01' value={risk.takeProfit} onChange={e => setRisk(v => ({ ...v, takeProfit: e.target.value }))}/></label>
-                        <label>STOP LOSS ({client.currency || 'USD'})<input type='number' min='0.01' step='0.01' value={risk.stopLoss} onChange={e => setRisk(v => ({ ...v, stopLoss: e.target.value }))}/></label>
+                    <div className='fresh-ai-quick-settings'>
                         <label>STAKE ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label>
-                        <label>CONTRACT TICKS<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>
+                        <label>TICKS PER TRADE<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>
                     </div>
-                    <div className='fresh-scan-rules'>{scanMode === 'OVER_UNDER' ? 'OVER 2: digits 0–2 below 10%, digits 7–9 above 10.5%; entry waits for the second-highest percentage digit among 3–8. After a loss, the next contract uses OVER 3. UNDER 7 uses the inverse edge conditions and UNDER 6 recovery.' : 'EVEN: red / lowest percentage entry must be an ODD digit, while the highest ODD digit must be at least 11.5% (green). ODD: red / lowest percentage entry must be an EVEN digit, while the highest EVEN digit must be at least 11.5% (green).'}</div>
+                    {hasScanned && bestScanRow ? <article className='fresh-ai-best-result'>
+                        <small>STRONGEST MATCH FOUND</small><h3>{bestScanRow.name}</h3>
+                        <div><span>MARKET</span><b>{bestScanRow.symbol}</b></div>
+                        <div><span>SAMPLE</span><b>{bestScanRow.samples}/1000 ticks</b></div>
+                        <div><span>STRATEGY</span><b>{scanMode === 'OVER_UNDER' ? bestScanRow.over ? 'OVER 2' : 'UNDER 7' : bestScanRow.even ? 'EVEN' : 'ODD'}</b></div>
+                        <div><span>LIVE LAST DIGIT</span><b>{quotes[bestScanRow.symbol]?.lastDigit ?? 'Waiting…'}</b></div>
+                        <div className='fresh-ai-result-actions'>
+                            {scanMode === 'OVER_UNDER' && bestScanRow.over && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'OVER2', bestScanRow.middle.digit)}>LOAD BOT · OVER 2</button>}
+                            {scanMode === 'OVER_UNDER' && bestScanRow.under && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'UNDER7', bestScanRow.middle.digit)}>LOAD BOT · UNDER 7</button>}
+                            {scanMode === 'EVEN_ODD' && bestScanRow.even && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'EVEN', bestScanRow.lowOdd.digit)}>LOAD BOT · EVEN</button>}
+                            {scanMode === 'EVEN_ODD' && bestScanRow.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'ODD', bestScanRow.lowEven.digit)}>LOAD BOT · ODD</button>}
+                        </div>
+                        <p>Huu ndio market yenye imekidhi vigezo zaidi kati ya data iliyopo. Si uhakika wa kushinda; hakikisha umejaribu Demo kwanza.</p>
+                    </article> : hasScanned ? <div className='fresh-empty'>Hakuna Volatility market iliyokidhi vigezo vyote kwa sasa. Endelea kusubiri ticks zaidi kisha bonyeza SCAN tena.</div> : <div className='fresh-empty'>Scanner iko tayari. Bonyeza SCAN ili ichague market bora iliyokidhi masharti.</div>}
                     {loadError && <div className='fresh-error' role='alert'>{loadError}</div>}
-                    {tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}
-                    <div className='fresh-scanner-list'>
-                        {scanRows.map(row => {
-                            const progress = Math.round(row.samples / SCAN_TICKS * 100);
-                            const barClass = (digit: number) => {
-                                if (scanMode === 'EVEN_ODD') {
-                                    if (row.even && digit === row.lowOdd.digit) return 'entry-red';
-                                    if (row.even && digit === row.highOddDigit.digit) return 'signal-green';
-                                    if (row.odd && digit === row.lowEven.digit) return 'entry-red';
-                                    if (row.odd && digit === row.highEvenDigit.digit) return 'signal-green';
-                                } else if (row.over || row.under) {
-                                    const lowDigits = row.over ? [0, 1, 2] : [7, 8, 9];
-                                    const highDigits = row.over ? [7, 8, 9] : [0, 1, 2];
-                                    if (lowDigits.includes(digit)) return 'entry-red';
-                                    if (highDigits.includes(digit)) return 'signal-green';
-                                }
-                                return '';
-                            };
-                            return <div className='fresh-scan-row' key={row.symbol}>
-                                <div className='fresh-scan-row-head'><span>{row.name}</span><b>{row.samples}/1000 TICKS {row.ready ? '· MATCH FOUND' : '· SCANNING'}</b></div>
-                                <div className='fresh-progress'><i style={{ width: progress + '%' }}/></div>
-                                <div className='fresh-digit-bars'>{row.p.map((pct, digit) => <div className={barClass(digit)} key={digit}><small>{digit}</small><i><b style={{ height: Math.max(2, Math.min(100, pct * 5)) + '%' }}/></i><em>{pct.toFixed(1)}%</em></div>)}</div>
-                                {scanMode === 'OVER_UNDER' && row.over && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'OVER2', row.middle.digit)}>LOAD TO BOT BUILDER · OVER 2 · ENTRY {row.middle.digit}</button>}
-                                {scanMode === 'OVER_UNDER' && row.under && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'UNDER7', row.middle.digit)}>LOAD TO BOT BUILDER · UNDER 7 · ENTRY {row.middle.digit}</button>}
-                                {scanMode === 'EVEN_ODD' && row.even && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'EVEN', row.lowOdd.digit)}>LOAD TO BOT BUILDER · EVEN · RED ENTRY {row.lowOdd.digit}</button>}
-                                {scanMode === 'EVEN_ODD' && row.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(row, 'ODD', row.lowEven.digit)}>LOAD TO BOT BUILDER · ODD · RED ENTRY {row.lowEven.digit}</button>}
-                                {scanMode === 'OVER_UNDER' && row.over && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.middle.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'OVER2', row.middle.digit)}>{quotes[row.symbol]?.lastDigit === row.middle.digit ? 'TRADE SIGNAL · OVER 2' : `WAITING FOR ENTRY DIGIT ${row.middle.digit}`}</button>}
-                                {scanMode === 'OVER_UNDER' && row.under && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.middle.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'UNDER7', row.middle.digit)}>{quotes[row.symbol]?.lastDigit === row.middle.digit ? 'TRADE SIGNAL · UNDER 7' : `WAITING FOR ENTRY DIGIT ${row.middle.digit}`}</button>}
-                                {scanMode === 'EVEN_ODD' && row.even && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.lowOdd.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'EVEN', row.lowOdd.digit)}>{quotes[row.symbol]?.lastDigit === row.lowOdd.digit ? 'TRADE SIGNAL · EVEN' : `WAITING FOR ENTRY DIGIT ${row.lowOdd.digit}`}</button>}
-                                {scanMode === 'EVEN_ODD' && row.odd && <button className='fresh-trade-action fresh-signal-trade' disabled={tradeBusy || quotes[row.symbol]?.lastDigit !== row.lowEven.digit || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={() => executeSignalTrade(row, 'ODD', row.lowEven.digit)}>{quotes[row.symbol]?.lastDigit === row.lowEven.digit ? 'TRADE SIGNAL · ODD' : `WAITING FOR ENTRY DIGIT ${row.lowEven.digit}`}</button>}
-                            </div>;
-                        })}
-                    </div>
-                    <div className='fresh-scan-footnote'>Martingale: OFF · Stake stays fixed. Take Profit and Stop Loss use total bot profit in your account currency. Signals are based on the available sample and may change as new ticks arrive. Review the generated blocks before starting the bot.</div>
+                    {connectionStatus !== CONNECTION_STATUS.OPENED && <div className='fresh-trade-status'>Unganisha Deriv account ili scanner ipokee live ticks.</div>}
+                    <div className='fresh-scan-footnote'>Martingale: OFF · Fixed stake · No automatic trades. Scanner uses historical tick frequencies and cannot guarantee a profitable result.</div>
                 </section> :
                 tab === 'Free Bots' ? <section className='fresh-tool-panel'><small>BOT LIBRARY</small><h2>Free Bots</h2><p>A new library for downloadable Deriv Blockly strategies. XML files will be added only after validation against the native Deriv Bot Builder.</p><div className='fresh-empty'>Your new Free Bots library is being prepared.</div></section> :
                 tab === 'Manual Trading' ? <section className='fresh-tool-panel fresh-trade-panel'><small>CONNECTED DERIV ACCOUNT</small><h2>Manual Trading</h2><p>Place a single trade using your authenticated Deriv WebSocket connection. Every purchase requires an explicit button press.</p><label>MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-trade-fields'><label>CONTRACT TYPE<select value={tradeContract} onChange={e => setTradeContract(e.target.value as TradeContract)}><option value='EVEN'>Even</option><option value='ODD'>Odd</option><option value='OVER'>Over</option><option value='UNDER'>Under</option><option value='MATCHES'>Matches</option><option value='DIFFERS'>Differs</option></select></label><label>STAKE ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label><label>DURATION (TICKS)<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>{['OVER','UNDER','MATCHES','DIFFERS'].includes(tradeContract) && <label>DIGIT / BARRIER<input type='number' min='0' max='9' step='1' value={tradePrediction} onChange={e => setTradePrediction(e.target.value)}/></label>}</div><button className='fresh-trade-action' disabled={tradeBusy || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={executeManualTrade}>{tradeBusy ? 'PLACING TRADE…' : 'BUY CONTRACT'}</button>{tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}{tradeResults.map(item => <div className='fresh-trade-result' key={item.symbol}>{item.symbol}: {item.contractId ? `Contract ${item.contractId}` : item.error}</div>)}</section> :
