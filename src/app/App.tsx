@@ -11,6 +11,7 @@ import { StoreProvider } from '@/hooks/useStore';
 import { isPreviewMode, PREVIEW_BASE_PATH } from '@/utils/is-preview-mode';
 import { localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
+import { isAuthorized$ } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import i18nInstance from './i18n';
 import './app-root.scss';
 
@@ -113,7 +114,22 @@ function App() {
                 setOauthStatus({ stage: 'Deriv account received. Connecting to the trading server…' });
                 const { api_base } = await import('@/external/bot-skeleton');
                 await api_base.init(true);
-                setOauthStatus({ stage: 'Deriv login details received. Finishing connection…' });
+
+                setOauthStatus({ stage: 'Waiting for Deriv to authorize the trading session…' });
+                await new Promise<void>((resolve, reject) => {
+                    let subscription: { unsubscribe: () => void } | undefined;
+                    const timeoutId = window.setTimeout(() => {
+                        subscription?.unsubscribe();
+                        reject(new Error('Deriv login was verified, but the trading connection did not finish authorizing within 25 seconds. Please try again.'));
+                    }, 25000);
+                    subscription = isAuthorized$.subscribe(isAuthorized => {
+                        if (!isAuthorized) return;
+                        window.clearTimeout(timeoutId);
+                        subscription?.unsubscribe();
+                        resolve();
+                    });
+                });
+                setOauthStatus(null);
             } catch (error) {
                 console.error('OAuth callback error:', error);
                 const message = error instanceof Error ? error.message : 'An unexpected error occurred during Deriv login.';
