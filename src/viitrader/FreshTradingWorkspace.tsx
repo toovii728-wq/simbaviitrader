@@ -428,6 +428,7 @@ const FreshTradingWorkspace = observer(() => {
     );
 
     return (
+        <>
         <main className='fresh-platform fresh-app'>
             <aside className='fresh-sidebar'>
                 <a className='fresh-brand' href='/'><b>S</b><span>SIMBAVII<span>TRADER</span></span></a>
@@ -508,6 +509,7 @@ const FreshTradingWorkspace = observer(() => {
             </section>
         </main>
         <RunPanel />
+        </>
     );
 });
 export default FreshTradingWorkspace;
