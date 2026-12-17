@@ -16,7 +16,7 @@ type Market = { symbol: string; name: string };
 type Quote = { symbol: string; name: string; quote: number; lastDigit: number; pipSize: number; epoch: number };
 type TradeContract = 'EVEN' | 'ODD' | 'OVER' | 'UNDER' | 'MATCHES' | 'DIFFERS';
 type TradeResult = { symbol: string; contractId?: number; error?: string };
-type LiveTransaction = { contractId: number; symbol: string; contractType: string; buyPrice?: number; payout?: number; profit?: number; status: string; entrySpot?: number; currentSpot?: number; exitSpot?: number };
+type LiveTransaction = { contractId: number; symbol: string; contractType: string; currency?: string; buyPrice?: number; payout?: number; profit?: number; status: string; entrySpot?: number; currentSpot?: number; exitSpot?: number };
 const NAV: Tab[] = ['Dashboard', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Manual Trading', 'Bulk Trade', 'Transactions', 'Charts', 'Bot Builder', 'Tutorials'];
 const FALLBACK: Market[] = [
     { symbol: 'R_10', name: 'Volatility 10 Index' }, { symbol: 'R_25', name: 'Volatility 25 Index' },
@@ -328,6 +328,7 @@ const FreshTradingWorkspace = observer(() => {
                             contractId,
                             symbol,
                             contractType,
+                            currency: String(transaction.currency ?? existing?.currency ?? client.currency ?? 'USD'),
                             buyPrice,
                             payout: existing?.payout,
                             profit: existing?.profit ?? 0,
@@ -356,6 +357,7 @@ const FreshTradingWorkspace = observer(() => {
                         contractId,
                         symbol: String(contract.underlying_symbol ?? contract.underlying ?? contract.symbol ?? existing?.symbol ?? 'Unknown market'),
                         contractType: String(contract.contract_type ?? existing?.contractType ?? 'Contract'),
+                        currency: String(contract.currency ?? existing?.currency ?? client.currency ?? 'USD'),
                         buyPrice: numberOrFallback(contract.buy_price, existing?.buyPrice),
                         payout: numberOrFallback(contract.payout, existing?.payout),
                         profit: numberOrFallback(contract.profit, existing?.profit ?? 0),
@@ -412,7 +414,7 @@ const FreshTradingWorkspace = observer(() => {
         const contractId = Number(trade.contract_id);
         if (!contractId) return;
         setTransactions(current => [{
-            contractId, symbol, contractType: contract, buyPrice: Number(trade.buy_price),
+            contractId, symbol, contractType: contract, currency: client.currency || 'USD', buyPrice: Number(trade.buy_price),
             payout: Number(trade.payout), profit: 0, status: 'OPEN · WAITING FOR LIVE UPDATES',
         }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
         subscribeToOpenContract(contractId);
@@ -604,7 +606,7 @@ const FreshTradingWorkspace = observer(() => {
             </aside>
             <section className='fresh-app-main'>
                 <header className='fresh-app-header'><div><small>SIMBAVII TRADER / WORKSPACE</small><h1>{tab}</h1></div><span className='fresh-api-pill'><i />{connectionStatus === CONNECTION_STATUS.OPENED ? 'LIVE API' : 'RECONNECTING'}</span></header>
-                {tab === 'Transactions' ? <section className='fresh-tool-panel fresh-transactions'><small>LIVE DERIV CONTRACT UPDATES</small><h2>Transactions</h2><p>Trades from Manual Trading, Bulk Trade and AI Scanner appear here. Deriv sends live contract status and final profit or loss.</p>
+                {tab === 'Transactions' ? <section className='fresh-tool-panel fresh-transactions'><small>LIVE DERIV CONTRACT UPDATES</small><h2>Transactions</h2><p>Live Deriv account purchases appear here, including native DBot, Manual Trading, Bulk Trade and AI Scanner contracts. Contract status and profit or loss update from Deriv.</p>
                     {transactions.length ? <div className='fresh-transaction-list'>{transactions.map(item => <article key={item.contractId}>
                         <header><b>{item.contractType} · {item.symbol}</b><strong className={item.profit !== undefined && item.profit > 0 ? 'is-profit' : item.profit !== undefined && item.profit < 0 ? 'is-loss' : ''}>{item.profit === undefined ? '—' : (item.profit > 0 ? '+' : '') + item.profit.toFixed(2)} {client.currency || 'USD'}</strong></header>
                         <div><span>CONTRACT ID</span><b>{item.contractId}</b></div><div><span>STATUS</span><b>{item.status}</b></div>
