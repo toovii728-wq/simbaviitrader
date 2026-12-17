@@ -309,6 +309,7 @@ const FreshTradingWorkspace = observer(() => {
                     </div>
                     <div className='fresh-scan-rules'>{scanMode === 'OVER_UNDER' ? 'OVER 2: digits 0–2 below 10%, digits 7–9 above 10.5%; entry waits for the second-highest percentage digit among 3–8. After a loss, the next contract uses OVER 3. UNDER 7 uses the inverse edge conditions and UNDER 6 recovery.' : 'EVEN: red / lowest percentage entry must be an ODD digit, while the highest ODD digit must be at least 11.5% (green). ODD: red / lowest percentage entry must be an EVEN digit, while the highest EVEN digit must be at least 11.5% (green).'}</div>
                     {loadError && <div className='fresh-error' role='alert'>{loadError}</div>}
+                    {tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}
                     <div className='fresh-scanner-list'>
                         {scanRows.map(row => {
                             const progress = Math.round(row.samples / SCAN_TICKS * 100);
