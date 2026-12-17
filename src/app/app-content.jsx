@@ -97,22 +97,51 @@ const AppContent = observer(() => {
         import('@/utils/gtm').then(({ default: GTM }) => GTM.init(store));
     };
 
+    const symbolInitTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const changeActiveSymbolLoadingState = () => {
         init();
+        if (symbolInitTimer.current) clearTimeout(symbolInitTimer.current);
+
+        let attempts = 0;
         const retrieveActiveSymbols = () => {
-            const { active_symbols } = ApiHelpers.instance;
-            active_symbols.retrieveActiveSymbols(true).then(() => setIsLoading(false));
-        };
-        if (ApiHelpers?.instance?.active_symbols) retrieveActiveSymbols();
-        else {
-            const intervalId = setInterval(() => {
-                if (ApiHelpers?.instance?.active_symbols) {
-                    clearInterval(intervalId);
-                    retrieveActiveSymbols();
+            const activeSymbols = ApiHelpers?.instance?.active_symbols;
+            if (!activeSymbols) {
+                attempts += 1;
+                if (attempts >= 50) {
+                    console.warn('[SIMBAVII] Active-symbol service was not ready after 10 seconds; keeping the workspace available.');
+                    setIsLoading(false);
+                    symbolInitTimer.current = null;
+                    return;
                 }
-            }, 1000);
-        }
+                symbolInitTimer.current = setTimeout(retrieveActiveSymbols, 200);
+                return;
+            }
+
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<void>(resolve => {
+                timeoutId = setTimeout(() => {
+                    console.warn('[SIMBAVII] Active-symbol retrieval timed out; keeping the workspace available.');
+                    resolve();
+                }, 10000);
+            });
+            const retrieval = Promise.resolve(activeSymbols.retrieveActiveSymbols(true))
+                .catch(error => {
+                    console.warn('[SIMBAVII] Active-symbol retrieval failed; keeping the workspace available.', error);
+                });
+            void Promise.race([retrieval, timeout]).finally(() => {
+                if (timeoutId) clearTimeout(timeoutId);
+                setIsLoading(false);
+                symbolInitTimer.current = null;
+            });
+        };
+
+        retrieveActiveSymbols();
     };
+
+    React.useEffect(() => () => {
+        if (symbolInitTimer.current) clearTimeout(symbolInitTimer.current);
+    }, []);
 
     React.useEffect(() => {
         if (is_api_initialized) {
@@ -127,8 +156,6 @@ const AppContent = observer(() => {
         if (client.is_logged_in && is_api_initialized) changeActiveSymbolLoadingState();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [is_api_initialized, client.loginid]);
-
-    if (common?.error) return null;
 
     return (
         <React.Fragment>
