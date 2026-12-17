@@ -296,3 +296,42 @@
     max-width:100vw;
   }
 }
+
+
+/* Live chart and practical quick-start tutorial cards */
+.fresh-chart-panel .fresh-chart-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  margin: 22px 0 12px;
+  padding: 16px 18px;
+  border: 1px solid #d6ad5740;
+  border-radius: 7px;
+  background: #17131c;
+}
+.fresh-chart-summary span { color: #ffffffb8; font-size: 11px; }
+.fresh-chart-summary strong { color: var(--yellow); font-size: 22px; }
+.fresh-chart-summary small { margin-left: auto; color: #ffffff80; font-size: 8px; letter-spacing: .12em; }
+.fresh-live-chart {
+  margin: 12px 0 24px;
+  padding: 18px;
+  border: 1px solid #ffffff20;
+  border-radius: 8px;
+  background: linear-gradient(145deg,#19151e,#100e14);
+}
+.fresh-live-chart svg { display: block; width: 100%; height: clamp(180px,32vw,300px); overflow: visible; }
+.fresh-live-chart line { stroke: #ffffff18; stroke-width: 1; stroke-dasharray: 5 7; }
+.fresh-live-chart>div { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; color: #ffffff8c; font-size: 9px; }
+.fresh-tutorial-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 24px; }
+.fresh-tutorial-grid article { min-width: 0; padding: 20px; border: 1px solid #ffffff20; border-radius: 7px; background: #17131c; }
+.fresh-tutorial-grid article>b { color: var(--gold); font-size: 9px; letter-spacing: .12em; }
+.fresh-tutorial-grid h3 { margin: 14px 0 8px; font-size: 16px; }
+.fresh-tutorial-grid p { margin: 0; color: #ffffffa8; font-size: 11px; line-height: 1.75; }
+@media(max-width:760px) {
+  .fresh-chart-summary { gap: 8px 12px; padding: 13px; }
+  .fresh-chart-summary strong { font-size: 18px; }
+  .fresh-chart-summary small { width: 100%; margin-left: 0; }
+  .fresh-live-chart { padding: 10px; }
+  .fresh-tutorial-grid { grid-template-columns: 1fr; }
+}
