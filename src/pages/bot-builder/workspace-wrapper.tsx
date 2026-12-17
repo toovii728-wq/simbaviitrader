@@ -8,8 +8,9 @@ import Toolbox from './toolbox';
 import './workspace.scss';
 
 const WorkspaceWrapper = observer(() => {
-    const { blockly_store } = useStore();
+    const { blockly_store, run_panel } = useStore();
     const { onMount, onUnmount, is_loading } = blockly_store;
+    const { is_running } = run_panel;
 
     React.useEffect(() => {
         onMount();
@@ -25,6 +26,11 @@ const WorkspaceWrapper = observer(() => {
             <React.Fragment>
                 <Toolbox />
                 <Toolbar />
+                <div className='simbavii-native-run-controls'>
+                    <button type='button' className={is_running ? 'is-running' : ''} onClick={() => is_running ? run_panel.onStopButtonClick() : run_panel.onRunButtonClick()}>
+                        {is_running ? 'STOP BOT' : 'RUN BOT'}
+                    </button>
+                </div>
                 <Flyout />
                 <StopBotModal />
             </React.Fragment>
