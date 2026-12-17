@@ -311,8 +311,8 @@ const RunPanel = observer(() => {
         />
     );
 
-    const show_run_panel = [BOT_BUILDER, CHART].includes(active_tab) || active_tour;
-    if ((!show_run_panel && isDesktop) || active_tour === 'bot_builder') return null;
+    // Keep the native Deriv Run Panel mounted on every authenticated workspace tab.
+    // Its Run control remains the native DBot/Blockly control, not a custom trader action.
 
     return (
         <>
