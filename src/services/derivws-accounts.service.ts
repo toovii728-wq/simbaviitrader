@@ -60,6 +60,13 @@ export class DerivWSAccountsService {
         return brandConfig.platform.derivws.url[environment];
     }
 
+    /** Deriv requires the registered application ID on authenticated REST requests. */
+    private static getDerivAppId(): string {
+        const appId = process.env.NEXT_PUBLIC_DERIV_APP_ID;
+        if (!appId) throw new Error('Deriv App ID is missing from this deployment.');
+        return appId;
+    }
+
     /**
      * Clears all cached promises (useful for testing or forced refresh)
      */
@@ -135,6 +142,7 @@ export class DerivWSAccountsService {
                     method: 'GET',
                     headers: {
                         Authorization: `Bearer ${accessToken}`,
+                        'Deriv-App-ID': this.getDerivAppId(),
                     },
                 });
 
@@ -199,6 +207,7 @@ export class DerivWSAccountsService {
                     method: 'POST',
                     headers: {
                         Authorization: `Bearer ${accessToken}`,
+                        'Deriv-App-ID': this.getDerivAppId(),
                     },
                 });
 
