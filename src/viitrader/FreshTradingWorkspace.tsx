@@ -7,6 +7,7 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import BotBuilder from '@/pages/bot-builder/bot-builder';
+import RunPanel from '@/components/run-panel';
 import { buildAiStrategyXml, type AiStrategy } from './ai-strategy-xml';
 import './fresh-trading-workspace.scss';
 
@@ -506,6 +507,7 @@ const FreshTradingWorkspace = observer(() => {
                 <section className='fresh-tool-panel'><small>LEARN THE WORKSPACE</small><h2>Tutorials</h2><p>Step-by-step guides for Synthetic Indices, Blockly bots, analysis and risk controls will live here.</p><div className='fresh-empty'>New tutorials are being prepared.</div></section>}
             </section>
         </main>
+        <RunPanel />
     );
 });
 export default FreshTradingWorkspace;
