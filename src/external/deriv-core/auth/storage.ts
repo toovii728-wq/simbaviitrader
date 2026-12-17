@@ -9,15 +9,36 @@ const ACCOUNT_TYPE_KEY = 'account_type';
 
 const TOKEN_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 
+/**
+ * OAuth may return to this origin in a new Android browser tab/custom-tab
+ * context. sessionStorage is scoped to a tab and can disappear in that flow;
+ * localStorage survives the round-trip across same-origin tabs. These values
+ * are short-lived and are cleared as soon as callback validation/exchange ends.
+ */
+function readTemporaryAuthValue(key: string): string | null {
+  const persistentValue = localStorage.getItem(key);
+  if (persistentValue) return persistentValue;
+
+  // Migrate a value written by an older app version in the current tab.
+  const legacyValue = sessionStorage.getItem(key);
+  if (legacyValue) {
+    localStorage.setItem(key, legacyValue);
+    sessionStorage.removeItem(key);
+    return legacyValue;
+  }
+  return null;
+}
+
 // --- CSRF Token ---
 
 export function storeCSRFToken(token: string): void {
   const stored: StoredCSRFToken = { value: token, createdAt: Date.now() };
-  sessionStorage.setItem(CSRF_TOKEN_KEY, JSON.stringify(stored));
+  localStorage.setItem(CSRF_TOKEN_KEY, JSON.stringify(stored));
+  sessionStorage.removeItem(CSRF_TOKEN_KEY);
 }
 
 export function getCSRFToken(): string | null {
-  const raw = sessionStorage.getItem(CSRF_TOKEN_KEY);
+  const raw = readTemporaryAuthValue(CSRF_TOKEN_KEY);
   if (!raw) return null;
 
   const stored: StoredCSRFToken = JSON.parse(raw);
@@ -29,6 +50,7 @@ export function getCSRFToken(): string | null {
 }
 
 export function clearCSRFToken(): void {
+  localStorage.removeItem(CSRF_TOKEN_KEY);
   sessionStorage.removeItem(CSRF_TOKEN_KEY);
 }
 
@@ -36,11 +58,12 @@ export function clearCSRFToken(): void {
 
 export function storeCodeVerifier(verifier: string): void {
   const stored: StoredCodeVerifier = { value: verifier, createdAt: Date.now() };
-  sessionStorage.setItem(CODE_VERIFIER_KEY, JSON.stringify(stored));
+  localStorage.setItem(CODE_VERIFIER_KEY, JSON.stringify(stored));
+  sessionStorage.removeItem(CODE_VERIFIER_KEY);
 }
 
 export function getCodeVerifier(): string | null {
-  const raw = sessionStorage.getItem(CODE_VERIFIER_KEY);
+  const raw = readTemporaryAuthValue(CODE_VERIFIER_KEY);
   if (!raw) return null;
 
   const stored: StoredCodeVerifier = JSON.parse(raw);
@@ -52,6 +75,7 @@ export function getCodeVerifier(): string | null {
 }
 
 export function clearCodeVerifier(): void {
+  localStorage.removeItem(CODE_VERIFIER_KEY);
   sessionStorage.removeItem(CODE_VERIFIER_KEY);
 }
 
@@ -67,7 +91,7 @@ export function getAuthInfo(): AuthInfo | null {
 
   const authInfo: AuthInfo = JSON.parse(raw);
   if (authInfo.expires_at && Date.now() > authInfo.expires_at * 1000) {
-    return null; // Token expired
+    return null;
   }
   return authInfo;
 }
