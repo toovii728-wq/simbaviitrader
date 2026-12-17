@@ -97,7 +97,7 @@ const AppContent = observer(() => {
         import('@/utils/gtm').then(({ default: GTM }) => GTM.init(store));
     };
 
-    const symbolInitTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const symbolInitTimer = React.useRef(null);
 
     const changeActiveSymbolLoadingState = () => {
         init();
@@ -118,7 +118,7 @@ const AppContent = observer(() => {
                 return;
             }
 
-            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            let timeoutId;
             const timeout = new Promise<void>(resolve => {
                 timeoutId = setTimeout(() => {
                     console.warn('[SIMBAVII] Active-symbol retrieval timed out; keeping the workspace available.');
