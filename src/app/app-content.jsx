@@ -106,7 +106,7 @@ const AppContent = observer(() => {
         let attempts = 0;
         const retrieveActiveSymbols = () => {
             const activeSymbols = ApiHelpers?.instance?.active_symbols;
-            if (!activeSymbols) {
+            if (!activeSymbols || typeof activeSymbols.retrieveActiveSymbols !== 'function') {
                 attempts += 1;
                 if (attempts >= 50) {
                     console.warn('[SIMBAVII] Active-symbol service was not ready after 10 seconds; keeping the workspace available.');
