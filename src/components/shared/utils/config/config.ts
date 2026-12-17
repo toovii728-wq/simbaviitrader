@@ -50,7 +50,7 @@ export const isProduction = () => {
     return productionDomains.includes(hostname);
 };
 
-export const isLocal = () => /localhost(:\\d+)?$/i.test(window.location.hostname);
+export const isLocal = () => /localhost(:\d+)?$/i.test(window.location.hostname);
 
 const getDefaultServerURL = () => {
     const isProductionEnv = isProduction();
