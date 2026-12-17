@@ -199,9 +199,27 @@ const FreshTradingWorkspace = observer(() => {
     useEffect(() => {
         const api = api_base.api;
         if (!loggedIn || !api) return undefined;
+        let disposed = false;
+        let transactionSubscriptionId = '';
         const stream = api.onMessage?.();
         const listener = stream?.subscribe((message: any) => {
             const data = message?.data ?? message;
+            if (data?.msg_type === 'transaction' && data.transaction) {
+                const tx = data.transaction;
+                const action = String(tx.action ?? tx.transaction_type ?? '').toLowerCase();
+                const contractId = Number(tx.contract_id);
+                if (action === 'buy' && Number.isFinite(contractId)) {
+                    setTransactions(current => [{
+                        contractId, symbol: String(tx.symbol ?? '—'),
+                        contractType: String(tx.shortcode ?? tx.longcode ?? 'TRADE'),
+                        buyPrice: Math.abs(Number(tx.amount ?? 0)), status: 'OPEN · WAITING FOR CONTRACT RESULT',
+                    }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
+                    void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+                        proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
+                    }).catch((error: any) => console.warn('[Transactions] Contract tracking failed', error));
+                }
+                return;
+            }
             if (data?.msg_type !== 'proposal_open_contract' || !data.proposal_open_contract) return;
             const contract = data.proposal_open_contract;
             const contractId = Number(contract.contract_id);
@@ -219,7 +237,22 @@ const FreshTradingWorkspace = observer(() => {
                 exitSpot: Number(contract.exit_tick ?? contract.exit_spot),
             }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
         });
-        return () => listener?.unsubscribe?.();
+        void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+            transaction: 1, subscribe: 1,
+        }).then((response: any) => {
+            const id = response?.subscription?.id;
+            if (disposed && id) api.send({ forget: id });
+            else if (id) transactionSubscriptionId = String(id);
+        }).catch((error: any) => console.warn('[Transactions] Account transaction feed failed', error));
+        return () => {
+            disposed = true;
+            listener?.unsubscribe?.();
+            if (transactionSubscriptionId) {
+                try { api.send({ forget: transactionSubscriptionId }); } catch (error) {
+                    console.warn('[Transactions] Unable to stop account transaction feed', error);
+                }
+            }
+        };
     }, [loggedIn, connectionStatus]);
 
     const watchTrade = (trade: any, symbol: string, contract: TradeContract) => {
