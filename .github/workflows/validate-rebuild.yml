@@ -10,6 +10,10 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: simbavii-rebuild-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
