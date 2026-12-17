@@ -295,6 +295,15 @@ const FreshTradingWorkspace = observer(() => {
     const overPercent = selectedDigits.length ? selectedDigits.filter(digit => digit > 4).length * 100 / selectedDigits.length : 0;
     const underPercent = selectedDigits.length ? 100 - overPercent : 0;
     const selectedQuoteHistory = quoteHistory[selected] ?? [];
+    const chartValues = selectedQuoteHistory.slice(-80);
+    const chartMin = chartValues.length ? Math.min(...chartValues) : 0;
+    const chartMax = chartValues.length ? Math.max(...chartValues) : 0;
+    const chartRange = Math.max(chartMax - chartMin, Number.EPSILON);
+    const chartPoints = chartValues.map((quote, index) => {
+        const x = chartValues.length > 1 ? index * (800 / (chartValues.length - 1)) : 400;
+        const y = 220 - ((quote - chartMin) / chartRange) * 200;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
     const quoteMoves = selectedQuoteHistory.slice(1).map((quote, index) => quote - selectedQuoteHistory[index]);
     const riseCount = quoteMoves.filter(change => change > 0).length;
     const fallCount = quoteMoves.filter(change => change < 0).length;
@@ -492,7 +501,7 @@ const FreshTradingWorkspace = observer(() => {
                 tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner fresh-ai-compact'>
                     <small>VOLATILITY MARKET SCANNER</small>
                     <h2>AI Scanner</h2>
-                    <p>Bonyeza SCAN kuchunguza Volatility indices zilizo na masharti bora kwa sasa.</p>
+                    <p>Select SCAN to compare Volatility indices against the scanner rules.</p>
                     <div className='fresh-ai-controls'>
                         <div className='fresh-mode-switch'>
                             <button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => { setScanMode('OVER_UNDER'); setHasScanned(false); }}>OVER / UNDER</button>
@@ -516,7 +525,7 @@ const FreshTradingWorkspace = observer(() => {
                             {scanMode === 'EVEN_ODD' && bestScanRow.even && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'EVEN', bestScanRow.lowOdd.digit)}>LOAD BOT · EVEN</button>}
                             {scanMode === 'EVEN_ODD' && bestScanRow.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'ODD', bestScanRow.lowEven.digit)}>LOAD BOT · ODD</button>}
                         </div>
-                        <p>Huu ndio market yenye imekidhi vigezo zaidi kati ya data iliyopo. Si uhakika wa kushinda; hakikisha umejaribu Demo kwanza.</p>
+                        <p>This market best matches the selected rules in the available sample. This is not a guarantee of profit; test on a Demo account first.</p>
                     </article> : hasScanned ? <div className='fresh-empty'>Hakuna Volatility market iliyokidhi vigezo vyote kwa sasa. Endelea kusubiri ticks zaidi kisha bonyeza SCAN tena.</div> : <div className='fresh-empty'>Scanner iko tayari. Bonyeza SCAN ili ichague market bora iliyokidhi masharti.</div>}
                     {loadError && <div className='fresh-error' role='alert'>{loadError}</div>}
                     {connectionStatus !== CONNECTION_STATUS.OPENED && <div className='fresh-trade-status'>Unganisha Deriv account ili scanner ipokee live ticks.</div>}
@@ -539,8 +548,26 @@ const FreshTradingWorkspace = observer(() => {
                 </article></section> :
                 tab === 'Manual Trading' ? <section className='fresh-tool-panel fresh-trade-panel'><small>CONNECTED DERIV ACCOUNT</small><h2>Manual Trading</h2><p>Place a single trade using your authenticated Deriv WebSocket connection. Every purchase requires an explicit button press.</p><label>MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-trade-fields'><label>CONTRACT TYPE<select value={tradeContract} onChange={e => setTradeContract(e.target.value as TradeContract)}><option value='EVEN'>Even</option><option value='ODD'>Odd</option><option value='OVER'>Over</option><option value='UNDER'>Under</option><option value='MATCHES'>Matches</option><option value='DIFFERS'>Differs</option></select></label><label>STAKE ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label><label>DURATION (TICKS)<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>{['OVER','UNDER','MATCHES','DIFFERS'].includes(tradeContract) && <label>DIGIT / BARRIER<input type='number' min='0' max='9' step='1' value={tradePrediction} onChange={e => setTradePrediction(e.target.value)}/></label>}</div><button className='fresh-trade-action' disabled={tradeBusy || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={executeManualTrade}>{tradeBusy ? 'PLACING TRADE…' : 'BUY CONTRACT'}</button>{tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}{tradeResults.map(item => <div className='fresh-trade-result' key={item.symbol}>{item.symbol}: {item.contractId ? `Contract ${item.contractId}` : item.error}</div>)}</section> :
                 tab === 'Bulk Trade' ? <section className='fresh-tool-panel fresh-trade-panel'><small>CONNECTED DERIV ACCOUNT</small><h2>Bulk Trade</h2><p>Select multiple Synthetic Indices and place one separate contract on each selected market. Trades execute sequentially through your authenticated Deriv connection.</p><div className='fresh-bulk-market-list'>{markets.map(item => <label key={item.symbol}><input type='checkbox' checked={bulkSymbols.includes(item.symbol)} onChange={e => setBulkSymbols(current => e.target.checked ? [...current, item.symbol] : current.filter(symbol => symbol !== item.symbol))}/><span>{item.name}</span><small>{item.symbol}</small></label>)}</div><div className='fresh-trade-fields'><label>CONTRACT TYPE<select value={tradeContract} onChange={e => setTradeContract(e.target.value as TradeContract)}><option value='EVEN'>Even</option><option value='ODD'>Odd</option><option value='OVER'>Over</option><option value='UNDER'>Under</option><option value='MATCHES'>Matches</option><option value='DIFFERS'>Differs</option></select></label><label>STAKE PER MARKET ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label><label>DURATION (TICKS)<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>{['OVER','UNDER','MATCHES','DIFFERS'].includes(tradeContract) && <label>DIGIT / BARRIER<input type='number' min='0' max='9' step='1' value={tradePrediction} onChange={e => setTradePrediction(e.target.value)}/></label>}</div><div className='fresh-bulk-summary'>{bulkSymbols.length} markets selected · Maximum stake exposure: {(Number(risk.stake) * bulkSymbols.length).toFixed(2)} {client.currency || 'USD'}</div><button className='fresh-trade-action' disabled={tradeBusy || connectionStatus !== CONNECTION_STATUS.OPENED || !bulkSymbols.length} onClick={executeBulkTrades}>{tradeBusy ? 'EXECUTING BULK TRADES…' : `EXECUTE ${bulkSymbols.length} BULK TRADES`}</button>{tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}{tradeResults.map(item => <div className='fresh-trade-result' key={item.symbol}>{item.symbol}: {item.contractId ? `Contract ${item.contractId}` : item.error}</div>)}</section> :
-                tab === 'Charts' ? <section className='fresh-tool-panel'><small>MARKET VISUALIZATION</small><h2>Charts</h2><p>Live quote cards are connected to the Deriv WebSocket feed. The chart workspace is being rebuilt in this new layout.</p><div className='fresh-market-grid'>{quoteList.slice(0, 8).map(q => <div key={q.symbol}><span>{q.name}</span><strong>{q.quote.toFixed(q.pipSize)}</strong><small>LIVE QUOTE</small></div>)}</div></section> :
-                <section className='fresh-tool-panel'><small>LEARN THE WORKSPACE</small><h2>Tutorials</h2><p>Step-by-step guides for Synthetic Indices, Blockly bots, analysis and risk controls will live here.</p><div className='fresh-empty'>New tutorials are being prepared.</div></section>}
+                tab === 'Charts' ? <section className='fresh-tool-panel fresh-chart-panel'>
+                    <small>LIVE DERIV MARKET DATA</small><h2>Charts</h2>
+                    <p>Price movement is plotted from the live tick stream received by this workspace. The chart shows the latest 80 available ticks.</p>
+                    <label>SELECT MARKET<select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select></label>
+                    <div className='fresh-chart-summary'><span>{markets.find(x => x.symbol === selected)?.name ?? selected}</span><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for tick…'}</strong><small>{chartValues.length} LIVE TICK POINTS</small></div>
+                    {chartValues.length > 1 ? <div className='fresh-live-chart'><svg viewBox='0 0 800 240' role='img' aria-label={`Live price chart for ${selected}`} preserveAspectRatio='none'>
+                        <line x1='0' y1='20' x2='800' y2='20'/><line x1='0' y1='120' x2='800' y2='120'/><line x1='0' y1='220' x2='800' y2='220'/>
+                        <polyline points={chartPoints} fill='none' stroke='#d6ad57' strokeWidth='3' strokeLinejoin='round' strokeLinecap='round'/>
+                    </svg><div><span>LOW {chartMin.toFixed(selectedQuote?.pipSize ?? 2)}</span><span>HIGH {chartMax.toFixed(selectedQuote?.pipSize ?? 2)}</span></div></div> : <div className='fresh-empty'>Waiting for at least two live ticks to draw the chart.</div>}
+                    <div className='fresh-market-grid'>{quoteList.slice(0, 8).map(q => <button key={q.symbol} onClick={() => setSelected(q.symbol)}><span>{q.name}</span><strong>{q.quote.toFixed(q.pipSize)}</strong><small>OPEN CHART ↗</small></button>)}</div>
+                </section> :
+                <section className='fresh-tool-panel fresh-tutorials'>
+                    <small>QUICK START GUIDES</small><h2>Tutorials</h2><p>Learn the key SIMBAVII TRADER tools before placing a trade.</p>
+                    <div className='fresh-tutorial-grid'>
+                        <article><b>01 · CONNECT</b><h3>Link your Deriv account</h3><p>Choose Login with Deriv, approve the requested access on Deriv, then return to SIMBAVII TRADER. Confirm the account and balance shown in the workspace.</p></article>
+                        <article><b>02 · ANALYSE</b><h3>Read the Analysis Tool</h3><p>Select a Synthetic Index. The tool loads recent tick history, then appends live ticks. Digit percentages describe the sample only; they are not guaranteed predictions.</p></article>
+                        <article><b>03 · BUILD</b><h3>Use the native Bot Builder</h3><p>Open Bot Builder to create or import Blockly XML. Check every block, stake, duration and stop condition before pressing the native Run control.</p></article>
+                        <article><b>04 · CONTROL RISK</b><h3>Start with Demo trading</h3><p>Set a fixed stake and trade duration. Bulk Trade can open several contracts, so the total exposure increases with every selected market. No strategy guarantees profit.</p></article>
+                    </div>
+                </section>}
             </section>
         </main>
         <RunPanel />
