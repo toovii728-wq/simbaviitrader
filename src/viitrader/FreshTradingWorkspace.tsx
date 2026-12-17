@@ -392,7 +392,7 @@ const FreshTradingWorkspace = observer(() => {
             contractSubscriptionIds.current.clear();
             watchedContractIds.current.clear();
         };
-    }, [loggedIn, connectionStatus]);
+    }, [loggedIn, connectionStatus, client?.loginid]);
 
     const watchTrade = (trade: any, symbol: string, contract: TradeContract) => {
         const contractId = Number(trade.contract_id);
