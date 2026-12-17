@@ -1,0 +1,55 @@
+name: Validate SIMBAVII rebuild
+
+on:
+  push:
+    branches:
+      - rebuild/**
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: simbavii-rebuild-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Validate downloadable DBot XML
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          expected_purchases = {
+              "public/free-bots/high-tick-only.xml": "TICKHIGH",
+              "public/free-bots/low-tick-only.xml": "TICKLOW",
+          }
+          namespace = {"b": "https://developers.google.com/blockly/xml"}
+          for path, expected in expected_purchases.items():
+              root = ET.parse(path).getroot()
+              purchases = root.findall(".//b:block[@type='purchase']", namespace)
+              assert len(purchases) == 1, f"{path} must contain exactly one purchase block"
+              field = purchases[0].find("./b:field[@name='PURCHASE_LIST']", namespace)
+              assert field is not None and field.text == expected, f"{path} must buy {expected}"
+          PY
+      - name: Type-check
+        run: npm run type-check
+      - name: Run automated tests
+        run: npm test -- --runInBand --passWithNoTests
+      - name: Build production bundle
+        run: npm run build

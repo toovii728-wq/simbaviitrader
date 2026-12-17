@@ -292,6 +292,10 @@ export default class RunPanelStore {
         journal.clear();
         summary_card.clear();
         transactions.clear();
+        // Clear SIMBAVII's separate Transactions view only after the user confirms Reset.
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('simbavii:clear-workspace-transactions'));
+        }
         this.setContractStage(contract_stages.NOT_RUNNING);
     };
 
@@ -412,7 +416,7 @@ export default class RunPanelStore {
         this.dialog_options = {
             title: localize('Are you sure?'),
             message: localize(
-                'This will clear all data in the summary, transactions, and journal panels. All counters will be reset to zero.'
+                'This clears the displayed summary, bot transactions, and journal, and resets the counters. It does not delete your Deriv account history or your saved Blockly blocks.'
             ),
         };
         this.is_dialog_open = true;
