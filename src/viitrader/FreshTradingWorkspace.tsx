@@ -35,11 +35,15 @@ const ODD_DIGITS = [1, 3, 5, 7, 9];
 const placeDerivTrade = async (config: { symbol: string; contract: TradeContract; stake: number; durationTicks: number; currency: string; prediction: number }) => {
     const api = api_base.api;
     if (!api) throw new Error('Deriv API is not connected. Please reconnect your account.');
+    if (!Number.isFinite(config.stake) || config.stake < 0.35) throw new Error('Stake must be at least 0.35.');
+    if (!Number.isInteger(config.durationTicks) || config.durationTicks < 1) throw new Error('Duration must be a whole number of ticks.');
+    if (!Number.isInteger(config.prediction) || config.prediction < 0 || config.prediction > 9) throw new Error('Digit barrier must be between 0 and 9.');
+    const sendRequest = api.send as unknown as (request: Record<string, unknown>) => Promise<any>;
     const contractTypes: Record<TradeContract, string> = {
         EVEN: 'DIGITEVEN', ODD: 'DIGITODD', OVER: 'DIGITOVER', UNDER: 'DIGITUNDER', MATCHES: 'DIGITMATCH', DIFFERS: 'DIGITDIFF',
     };
     const needsBarrier = ['OVER', 'UNDER', 'MATCHES', 'DIFFERS'].includes(config.contract);
-    const proposalResponse = await api.send({
+    const proposalResponse = await sendRequest({
         proposal: 1,
         amount: config.stake,
         basis: 'stake',
@@ -53,7 +57,7 @@ const placeDerivTrade = async (config: { symbol: string; contract: TradeContract
     if (proposalResponse?.error) throw new Error(proposalResponse.error.message || 'Deriv could not create a trade proposal.');
     const proposal = proposalResponse?.proposal;
     if (!proposal?.id || !Number.isFinite(Number(proposal.ask_price))) throw new Error('Deriv returned an invalid trade proposal.');
-    const buyResponse = await api.send({ buy: proposal.id, price: Number(proposal.ask_price) }) as any;
+    const buyResponse = await sendRequest({ buy: proposal.id, price: Number(proposal.ask_price) });
     if (buyResponse?.error) throw new Error(buyResponse.error.message || 'Deriv rejected the trade purchase.');
     if (!buyResponse?.buy?.contract_id) throw new Error('Deriv did not return a contract ID.');
     return buyResponse.buy;
