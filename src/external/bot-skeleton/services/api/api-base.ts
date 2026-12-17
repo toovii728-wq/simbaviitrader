@@ -169,11 +169,13 @@ class APIBase {
 
         if (!this.api || this.api?.connection.readyState !== 1 || force_create_connection) {
             if (this.api?.connection) {
+                // Detach handlers before closing the old socket. Otherwise its close event
+                // can trigger reconnectIfNotConnected while a forced replacement is in progress.
+                this.api.connection.removeEventListener('open', this.socketOpenHandler);
+                this.api.connection.removeEventListener('close', this.socketCloseHandler);
                 ApiHelpers.disposeInstance();
                 setConnectionStatus(CONNECTION_STATUS.CLOSED);
                 this.api.disconnect();
-                this.api.connection.removeEventListener('open', this.socketOpenHandler);
-                this.api.connection.removeEventListener('close', this.socketCloseHandler);
             }
 
             this.api = await generateDerivApiInstance();
