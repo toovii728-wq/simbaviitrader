@@ -13,6 +13,8 @@ import './fresh-trading-workspace.scss';
 type Tab = 'Dashboard' | 'Free Bots' | 'Analysis Tool' | 'AI Scanner' | 'Manual Trading' | 'Bulk Trade' | 'Charts' | 'Bot Builder' | 'Tutorials';
 type Market = { symbol: string; name: string };
 type Quote = { symbol: string; name: string; quote: number; lastDigit: number; pipSize: number; epoch: number };
+type TradeContract = 'EVEN' | 'ODD' | 'OVER' | 'UNDER' | 'MATCHES' | 'DIFFERS';
+type TradeResult = { symbol: string; contractId?: number; error?: string };
 const NAV: Tab[] = ['Dashboard', 'Free Bots', 'Analysis Tool', 'AI Scanner', 'Manual Trading', 'Bulk Trade', 'Charts', 'Bot Builder', 'Tutorials'];
 const FALLBACK: Market[] = [
     { symbol: 'R_10', name: 'Volatility 10 Index' }, { symbol: 'R_25', name: 'Volatility 25 Index' },
@@ -29,6 +31,33 @@ const FALLBACK: Market[] = [
 const SCAN_TICKS = 1000;
 const EVEN_DIGITS = [0, 2, 4, 6, 8];
 const ODD_DIGITS = [1, 3, 5, 7, 9];
+
+const placeDerivTrade = async (config: { symbol: string; contract: TradeContract; stake: number; durationTicks: number; currency: string; prediction: number }) => {
+    const api = api_base.api;
+    if (!api) throw new Error('Deriv API is not connected. Please reconnect your account.');
+    const contractTypes: Record<TradeContract, string> = {
+        EVEN: 'DIGITEVEN', ODD: 'DIGITODD', OVER: 'DIGITOVER', UNDER: 'DIGITUNDER', MATCHES: 'DIGITMATCH', DIFFERS: 'DIGITDIFF',
+    };
+    const needsBarrier = ['OVER', 'UNDER', 'MATCHES', 'DIFFERS'].includes(config.contract);
+    const proposalResponse = await api.send({
+        proposal: 1,
+        amount: config.stake,
+        basis: 'stake',
+        contract_type: contractTypes[config.contract],
+        currency: config.currency,
+        duration: config.durationTicks,
+        duration_unit: 't',
+        symbol: config.symbol,
+        ...(needsBarrier ? { barrier: String(config.prediction) } : {}),
+    }) as any;
+    if (proposalResponse?.error) throw new Error(proposalResponse.error.message || 'Deriv could not create a trade proposal.');
+    const proposal = proposalResponse?.proposal;
+    if (!proposal?.id || !Number.isFinite(Number(proposal.ask_price))) throw new Error('Deriv returned an invalid trade proposal.');
+    const buyResponse = await api.send({ buy: proposal.id, price: Number(proposal.ask_price) }) as any;
+    if (buyResponse?.error) throw new Error(buyResponse.error.message || 'Deriv rejected the trade purchase.');
+    if (!buyResponse?.buy?.contract_id) throw new Error('Deriv did not return a contract ID.');
+    return buyResponse.buy;
+};
 const FreshTradingWorkspace = observer(() => {
     const { client, dashboard } = useStore();
     const { connectionStatus } = useApiBase();
@@ -43,6 +72,12 @@ const FreshTradingWorkspace = observer(() => {
     const [selected, setSelected] = useState('R_75');
     const [loginBusy, setLoginBusy] = useState(false);
     const [loginError, setLoginError] = useState('');
+    const [tradeContract, setTradeContract] = useState<TradeContract>('EVEN');
+    const [tradePrediction, setTradePrediction] = useState('2');
+    const [bulkSymbols, setBulkSymbols] = useState<string[]>(['R_75']);
+    const [tradeBusy, setTradeBusy] = useState(false);
+    const [tradeStatus, setTradeStatus] = useState('');
+    const [tradeResults, setTradeResults] = useState<TradeResult[]>([]);
 
     const markets = useMemo<Market[]>(() => {
         const raw = Array.isArray(api_base.active_symbols) ? api_base.active_symbols : [];
@@ -112,14 +147,48 @@ const FreshTradingWorkspace = observer(() => {
         const highOddDigit = ODD_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
         const highEvenDigit = EVEN_DIGITS.map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[0];
         const middle = [3, 4, 5, 6, 7, 8].map(digit => ({ digit, pct: p[digit] })).sort((a, b) => b.pct - a.pct)[1];
-        const fullSample = samples.length === SCAN_TICKS;
-        const over = fullSample && p[0] < 10 && p[1] < 10 && p[2] < 10 && [7, 8, 9].every(d => p[d] > 10.5);
-        const under = fullSample && [7, 8, 9].every(d => p[d] < 10) && [0, 1, 2].every(d => p[d] > 10.5);
-        const even = fullSample && highOddDigit.pct >= 11.5 && lowOdd.pct < highOddDigit.pct;
-        const odd = fullSample && highEvenDigit.pct >= 11.5 && lowEven.pct < highEvenDigit.pct;
+        const hasSamples = samples.length > 0;
+        const over = hasSamples && p[0] < 10 && p[1] < 10 && p[2] < 10 && [7, 8, 9].every(d => p[d] > 10.5);
+        const under = hasSamples && [7, 8, 9].every(d => p[d] < 10) && [0, 1, 2].every(d => p[d] > 10.5);
+        const even = hasSamples && highOddDigit.pct >= 11.5 && lowOdd.pct < highOddDigit.pct;
+        const odd = hasSamples && highEvenDigit.pct >= 11.5 && lowEven.pct < highEvenDigit.pct;
         const ready = scanMode === 'OVER_UNDER' ? over || under : even || odd;
         return { ...market, samples: samples.length, p, lowOdd, lowEven, highOddDigit, highEvenDigit, middle, over, under, even, odd, ready };
     });
+    const executeManualTrade = async () => {
+        setTradeBusy(true);
+        setTradeStatus('Requesting a trade proposal from Deriv…');
+        setTradeResults([]);
+        try {
+            const result = await placeDerivTrade({ symbol: selected, contract: tradeContract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction: Number(tradePrediction) });
+            setTradeResults([{ symbol: selected, contractId: result.contract_id }]);
+            setTradeStatus(`Trade purchased successfully. Contract ID: ${result.contract_id}`);
+        } catch (error) {
+            setTradeStatus(error instanceof Error ? error.message : 'Trade could not be placed.');
+        } finally { setTradeBusy(false); }
+    };
+
+    const executeBulkTrades = async () => {
+        if (!bulkSymbols.length) { setTradeStatus('Select at least one market.'); return; }
+        if (!window.confirm(`Place ${bulkSymbols.length} separate ${tradeContract} trade(s) using ${risk.stake} ${client.currency || 'USD'} each?`)) return;
+        setTradeBusy(true);
+        setTradeResults([]);
+        setTradeStatus('Placing trades through your connected Deriv account…');
+        const results: TradeResult[] = [];
+        for (const symbol of bulkSymbols) {
+            try {
+                const result = await placeDerivTrade({ symbol, contract: tradeContract, stake: Number(risk.stake), durationTicks: Number(risk.durationTicks), currency: client.currency || 'USD', prediction: Number(tradePrediction) });
+                results.push({ symbol, contractId: result.contract_id });
+            } catch (error) {
+                results.push({ symbol, error: error instanceof Error ? error.message : 'Trade failed.' });
+            }
+            setTradeResults([...results]);
+        }
+        const successful = results.filter(item => item.contractId).length;
+        setTradeStatus(`Bulk execution finished: ${successful} of ${results.length} trades purchased.`);
+        setTradeBusy(false);
+    };
+
     const chooseTab = (next: Tab) => {
         setTab(next);
         if (next === 'Bot Builder') dashboard.setActiveTab(DBOT_TABS.BOT_BUILDER);
@@ -208,9 +277,9 @@ const FreshTradingWorkspace = observer(() => {
                 </> :
                 tab === 'Analysis Tool' ? <section className='fresh-tool-panel'><small>LIVE MARKET INTELLIGENCE</small><h2>Market analysis</h2><p>Live Deriv tick data. Historical digit activity does not predict the next tick.</p><label>SELECT MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-stat'><small>CURRENT QUOTE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for live tick…'}</strong><span>{selectedQuote ? 'Last digit: ' + selectedQuote.lastDigit : 'Waiting for Deriv market data.'}</span></div></section> :
                 tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner'>
-                    <small>1000-TICK MARKET INTELLIGENCE</small>
+                    <small>LIVE TICK MARKET INTELLIGENCE</small>
                     <h2>AI Scanner</h2>
-                    <p>Inakusanya ticks 1,000 kwa kila Volatility index, ikiwemo Volatility 1s pale Deriv active symbols inapopatikana. Signal hutolewa baada ya sample kamili ya ticks 1,000.</p>
+                    <p>Scans live ticks across available Volatility indices, including Volatility 1s markets when available. Signals can appear before the 1,000-tick target whenever the current sample meets the selected rules. A larger sample provides more context, not a guarantee.</p>
                     <div className='fresh-mode-switch'>
                         <button className={scanMode === 'OVER_UNDER' ? 'active' : ''} onClick={() => setScanMode('OVER_UNDER')}>OVER / UNDER</button>
                         <button className={scanMode === 'EVEN_ODD' ? 'active' : ''} onClick={() => setScanMode('EVEN_ODD')}>EVEN / ODD</button>
@@ -251,10 +320,11 @@ const FreshTradingWorkspace = observer(() => {
                             </div>;
                         })}
                     </div>
-                    <div className='fresh-scan-footnote'>Martingale: OFF · Stake stays fixed. Take Profit and Stop Loss use total bot profit in your account currency. The generated Blockly XML is imported through Deriv's native loader; check the blocks before pressing Run.</div>
+                    <div className='fresh-scan-footnote'>Martingale: OFF · Stake stays fixed. Take Profit and Stop Loss use total bot profit in your account currency. Signals are based on the available sample and may change as new ticks arrive. Review the generated blocks before starting the bot.</div>
                 </section> :
                 tab === 'Free Bots' ? <section className='fresh-tool-panel'><small>BOT LIBRARY</small><h2>Free Bots</h2><p>A new library for downloadable Deriv Blockly strategies. XML files will be added only after validation against the native Deriv Bot Builder.</p><div className='fresh-empty'>Your new Free Bots library is being prepared.</div></section> :
-                tab === 'Manual Trading' || tab === 'Bulk Trade' ? <section className='fresh-tool-panel'><small>DERIV CONTRACT WORKSPACE</small><h2>{tab}</h2><p>This new workspace will use your connected Deriv account and authenticated WebSocket session. Trade execution controls are being rebuilt and are not enabled yet.</p><div className='fresh-contract-tags'><span>Even</span><span>Odd</span><span>Over / Under</span><span>Matches</span><span>Differs</span></div><div className='fresh-empty'>Live order placement will be enabled after contract validation and testing.</div></section> :
+                tab === 'Manual Trading' ? <section className='fresh-tool-panel fresh-trade-panel'><small>CONNECTED DERIV ACCOUNT</small><h2>Manual Trading</h2><p>Place a single trade using your authenticated Deriv WebSocket connection. Every purchase requires an explicit button press.</p><label>MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-trade-fields'><label>CONTRACT TYPE<select value={tradeContract} onChange={e => setTradeContract(e.target.value as TradeContract)}><option value='EVEN'>Even</option><option value='ODD'>Odd</option><option value='OVER'>Over</option><option value='UNDER'>Under</option><option value='MATCHES'>Matches</option><option value='DIFFERS'>Differs</option></select></label><label>STAKE ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label><label>DURATION (TICKS)<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>{['OVER','UNDER','MATCHES','DIFFERS'].includes(tradeContract) && <label>DIGIT / BARRIER<input type='number' min='0' max='9' step='1' value={tradePrediction} onChange={e => setTradePrediction(e.target.value)}/></label>}</div><button className='fresh-trade-action' disabled={tradeBusy || connectionStatus !== CONNECTION_STATUS.OPENED} onClick={executeManualTrade}>{tradeBusy ? 'PLACING TRADE…' : 'BUY CONTRACT'}</button>{tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}{tradeResults.map(item => <div className='fresh-trade-result' key={item.symbol}>{item.symbol}: {item.contractId ? `Contract ${item.contractId}` : item.error}</div>)}</section> :
+                tab === 'Bulk Trade' ? <section className='fresh-tool-panel fresh-trade-panel'><small>CONNECTED DERIV ACCOUNT</small><h2>Bulk Trade</h2><p>Select multiple Synthetic Indices and place one separate contract on each selected market. Trades execute sequentially through your authenticated Deriv connection.</p><div className='fresh-bulk-market-list'>{markets.map(item => <label key={item.symbol}><input type='checkbox' checked={bulkSymbols.includes(item.symbol)} onChange={e => setBulkSymbols(current => e.target.checked ? [...current, item.symbol] : current.filter(symbol => symbol !== item.symbol))}/><span>{item.name}</span><small>{item.symbol}</small></label>)}</div><div className='fresh-trade-fields'><label>CONTRACT TYPE<select value={tradeContract} onChange={e => setTradeContract(e.target.value as TradeContract)}><option value='EVEN'>Even</option><option value='ODD'>Odd</option><option value='OVER'>Over</option><option value='UNDER'>Under</option><option value='MATCHES'>Matches</option><option value='DIFFERS'>Differs</option></select></label><label>STAKE PER MARKET ({client.currency || 'USD'})<input type='number' min='0.35' step='0.01' value={risk.stake} onChange={e => setRisk(v => ({ ...v, stake: e.target.value }))}/></label><label>DURATION (TICKS)<input type='number' min='1' step='1' value={risk.durationTicks} onChange={e => setRisk(v => ({ ...v, durationTicks: e.target.value }))}/></label>{['OVER','UNDER','MATCHES','DIFFERS'].includes(tradeContract) && <label>DIGIT / BARRIER<input type='number' min='0' max='9' step='1' value={tradePrediction} onChange={e => setTradePrediction(e.target.value)}/></label>}</div><div className='fresh-bulk-summary'>{bulkSymbols.length} markets selected · Maximum stake exposure: {(Number(risk.stake) * bulkSymbols.length).toFixed(2)} {client.currency || 'USD'}</div><button className='fresh-trade-action' disabled={tradeBusy || connectionStatus !== CONNECTION_STATUS.OPENED || !bulkSymbols.length} onClick={executeBulkTrades}>{tradeBusy ? 'EXECUTING BULK TRADES…' : `EXECUTE ${bulkSymbols.length} BULK TRADES`}</button>{tradeStatus && <div className='fresh-trade-status' role='status'>{tradeStatus}</div>}{tradeResults.map(item => <div className='fresh-trade-result' key={item.symbol}>{item.symbol}: {item.contractId ? `Contract ${item.contractId}` : item.error}</div>)}</section> :
                 tab === 'Charts' ? <section className='fresh-tool-panel'><small>MARKET VISUALIZATION</small><h2>Charts</h2><p>Live quote cards are connected to the Deriv WebSocket feed. The chart workspace is being rebuilt in this new layout.</p><div className='fresh-market-grid'>{quoteList.slice(0, 8).map(q => <div key={q.symbol}><span>{q.name}</span><strong>{q.quote.toFixed(q.pipSize)}</strong><small>LIVE QUOTE</small></div>)}</div></section> :
                 <section className='fresh-tool-panel'><small>LEARN THE WORKSPACE</small><h2>Tutorials</h2><p>Step-by-step guides for Synthetic Indices, Blockly bots, analysis and risk controls will live here.</p><div className='fresh-empty'>New tutorials are being prepared.</div></section>}
             </section>
