@@ -114,10 +114,34 @@ const FreshTradingWorkspace = observer(() => {
 
         let disposed = false;
         const subscribedIds = new Set<string>();
+        const historyReady = new Set<string>();
+        const pendingLiveTicks: Record<string, Array<{ digit: number; quote: number; pipSize: number; epoch: number }>> = {};
         const symbols = [...new Set(markets.map(item => item.symbol).filter(Boolean))];
         const messageStream = api.onMessage?.();
+
+        const appendLiveTick = (symbol: string, item: { digit: number; quote: number; pipSize: number; epoch: number }) => {
+            setDigitHistory(current => ({
+                ...current,
+                [symbol]: [...(current[symbol] ?? []), item.digit].slice(-SCAN_TICKS),
+            }));
+            setQuoteHistory(current => ({
+                ...current,
+                [symbol]: [...(current[symbol] ?? []), item.quote].slice(-SCAN_TICKS),
+            }));
+            setQuotes(current => ({
+                ...current,
+                [symbol]: {
+                    symbol,
+                    name: markets.find(market => market.symbol === symbol)?.name ?? symbol,
+                    quote: item.quote,
+                    lastDigit: item.digit,
+                    pipSize: item.pipSize,
+                    epoch: item.epoch,
+                },
+            }));
+        };
+
         const listener = messageStream?.subscribe((message: any) => {
-            // Deriv messages are delivered as { data }; tolerate a direct payload too.
             const data = message?.data ?? message;
             if (data?.msg_type === 'active_symbols') {
                 setMarketRefresh(value => value + 1);
@@ -129,41 +153,30 @@ const FreshTradingWorkspace = observer(() => {
             const symbol = String(tick.symbol);
             const quote = Number(tick.quote);
             if (!Number.isFinite(quote)) return;
-
             const rawPipSize = Number(tick.pip_size);
             const pipSize = Number.isFinite(rawPipSize) ? Math.max(0, Math.min(8, rawPipSize)) : 2;
             const lastDigit = Number(quote.toFixed(pipSize).replace('.', '').replace('-', '').slice(-1));
             if (!Number.isInteger(lastDigit)) return;
+            const item = { digit: lastDigit, quote, pipSize, epoch: Number(tick.epoch ?? Date.now() / 1000) };
 
-            setDigitHistory(current => ({
-                ...current,
-                [symbol]: [...(current[symbol] ?? []), lastDigit].slice(-SCAN_TICKS),
-            }));
-            setQuoteHistory(current => ({
-                ...current,
-                [symbol]: [...(current[symbol] ?? []), quote].slice(-SCAN_TICKS),
-            }));
-            setQuotes(current => ({
-                ...current,
-                [symbol]: {
-                    symbol,
-                    name: markets.find(item => item.symbol === symbol)?.name ?? symbol,
-                    quote,
-                    lastDigit,
-                    pipSize,
-                    epoch: Number(tick.epoch ?? Date.now() / 1000),
-                },
-            }));
+            if (!historyReady.has(symbol)) {
+                (pendingLiveTicks[symbol] ??= []).push(item);
+                return;
+            }
+            appendLiveTick(symbol, item);
         });
 
-        // Subscribe one by one and retain each subscription ID so cleanup can
-        // reliably forget it. Parallel fire-and-forget requests can race cleanup.
+        // Load the latest existing 1,000 Deriv ticks and attach to the live stream
+        // in the same request, so the analysis does not restart its sample at zero.
         const subscribeToMarkets = async () => {
             for (const symbol of symbols) {
                 if (disposed) break;
                 try {
                     const response = await (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
-                        ticks: symbol,
+                        ticks_history: symbol,
+                        count: SCAN_TICKS,
+                        end: 'latest',
+                        style: 'ticks',
                         subscribe: 1,
                     });
                     if (disposed) {
@@ -172,13 +185,50 @@ const FreshTradingWorkspace = observer(() => {
                         break;
                     }
                     if (response?.error) {
-                        console.warn('[Analysis Tool] Tick subscription failed for', symbol, response.error.message);
+                        console.warn('[Analysis Tool] Tick history subscription failed for', symbol, response.error.message);
+                        historyReady.add(symbol);
                         continue;
                     }
+
+                    const history = response?.history;
+                    const prices: number[] = Array.isArray(history?.prices) ? history.prices.map(Number).filter(Number.isFinite) : [];
+                    const times: number[] = Array.isArray(history?.times) ? history.times.map(Number) : [];
+                    const rawPipSize = Number(response?.pip_size);
+                    const pipSize = Number.isFinite(rawPipSize) ? Math.max(0, Math.min(8, rawPipSize)) : 2;
+                    const seeded = prices.slice(-SCAN_TICKS).map((quote, index) => ({
+                        quote,
+                        digit: Number(quote.toFixed(pipSize).replace('.', '').replace('-', '').slice(-1)),
+                        epoch: times[times.length - prices.slice(-SCAN_TICKS).length + index] ?? Date.now() / 1000,
+                    })).filter(item => Number.isInteger(item.digit));
+
+                    setDigitHistory(current => ({ ...current, [symbol]: seeded.map(item => item.digit).slice(-SCAN_TICKS) }));
+                    setQuoteHistory(current => ({ ...current, [symbol]: seeded.map(item => item.quote).slice(-SCAN_TICKS) }));
+                    const latest = seeded[seeded.length - 1];
+                    if (latest) {
+                        setQuotes(current => ({
+                            ...current,
+                            [symbol]: {
+                                symbol,
+                                name: markets.find(market => market.symbol === symbol)?.name ?? symbol,
+                                quote: latest.quote,
+                                lastDigit: latest.digit,
+                                pipSize,
+                                epoch: latest.epoch,
+                            },
+                        }));
+                    }
+
                     const id = response?.subscription?.id;
                     if (id) subscribedIds.add(String(id));
+                    historyReady.add(symbol);
+                    const queuedTicks = pendingLiveTicks[symbol] ?? [];
+                    queuedTicks.forEach(item => appendLiveTick(symbol, item));
+                    delete pendingLiveTicks[symbol];
                 } catch (error) {
-                    if (!disposed) console.warn('[Analysis Tool] Tick subscription failed for', symbol, error);
+                    if (!disposed) {
+                        historyReady.add(symbol);
+                        console.warn('[Analysis Tool] Tick history subscription failed for', symbol, error);
+                    }
                 }
             }
         };
@@ -190,69 +240,9 @@ const FreshTradingWorkspace = observer(() => {
             listener?.unsubscribe?.();
             subscribedIds.forEach(id => {
                 try { api.send({ forget: id }); } catch (error) {
-                    console.warn('[Analysis Tool] Unable to forget tick subscription', id, error);
+                    console.warn('[Analysis Tool] Unable to stop tick subscription', error);
                 }
             });
-            subscribedIds.clear();
-        };
-    }, [connectionStatus, loggedIn, markets]);
-
-    useEffect(() => {
-        const api = api_base.api;
-        if (!loggedIn || !api) return undefined;
-        let disposed = false;
-        let transactionSubscriptionId = '';
-        const stream = api.onMessage?.();
-        const listener = stream?.subscribe((message: any) => {
-            const data = message?.data ?? message;
-            if (data?.msg_type === 'transaction' && data.transaction) {
-                const tx = data.transaction;
-                const action = String(tx.action ?? tx.transaction_type ?? '').toLowerCase();
-                const contractId = Number(tx.contract_id);
-                if (action === 'buy' && Number.isFinite(contractId)) {
-                    setTransactions(current => [{
-                        contractId, symbol: String(tx.symbol ?? '—'),
-                        contractType: String(tx.shortcode ?? tx.longcode ?? 'TRADE'),
-                        buyPrice: Math.abs(Number(tx.amount ?? 0)), status: 'OPEN · WAITING FOR CONTRACT RESULT',
-                    }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
-                    void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
-                        proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
-                    }).catch((error: any) => console.warn('[Transactions] Contract tracking failed', error));
-                }
-                return;
-            }
-            if (data?.msg_type !== 'proposal_open_contract' || !data.proposal_open_contract) return;
-            const contract = data.proposal_open_contract;
-            const contractId = Number(contract.contract_id);
-            if (!Number.isFinite(contractId)) return;
-            setTransactions(current => [{
-                contractId,
-                symbol: String(contract.underlying ?? '—'),
-                contractType: String(contract.contract_type ?? 'CONTRACT'),
-                buyPrice: Number(contract.buy_price),
-                payout: Number(contract.payout),
-                profit: Number(contract.profit),
-                status: contract.status ? String(contract.status).toUpperCase() : (contract.is_sold ? 'SOLD' : 'OPEN'),
-                entrySpot: Number(contract.entry_tick ?? contract.entry_spot),
-                currentSpot: Number(contract.current_spot),
-                exitSpot: Number(contract.exit_tick ?? contract.exit_spot),
-            }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
-        });
-        void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
-            transaction: 1, subscribe: 1,
-        }).then((response: any) => {
-            const id = response?.subscription?.id;
-            if (disposed && id) api.send({ forget: id });
-            else if (id) transactionSubscriptionId = String(id);
-        }).catch((error: any) => console.warn('[Transactions] Account transaction feed failed', error));
-        return () => {
-            disposed = true;
-            listener?.unsubscribe?.();
-            if (transactionSubscriptionId) {
-                try { api.send({ forget: transactionSubscriptionId }); } catch (error) {
-                    console.warn('[Transactions] Unable to stop account transaction feed', error);
-                }
-            }
         };
     }, [loggedIn, connectionStatus]);
 
