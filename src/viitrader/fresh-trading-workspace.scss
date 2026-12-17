@@ -110,3 +110,41 @@
 .fresh-bulk-market-list small{color:#d6ad57;font-size:8px}
 .fresh-bulk-summary{margin:12px 0;color:#f3d66b;font-size:10px}
 @media(max-width:760px){.fresh-app-root .simbavii-native-run-controls{top:5.2rem;right:.8rem}.fresh-app-root .simbavii-native-run-controls button{min-height:34px;padding:0 13px;font-size:9px}}
+
+
+/* Live Analysis Tool: digit histogram, current last-digit pointer and contract frequency bars */
+.fresh-analysis-tool{max-width:1100px}
+.fresh-analysis-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
+.fresh-analysis-overview>div,.fresh-analysis-overview>span{display:grid;gap:8px;padding:16px;border:1px solid #d6ad5738;border-radius:7px;background:#17131c}
+.fresh-analysis-overview small{color:#d6ad57;font-size:8px;letter-spacing:.12em}
+.fresh-analysis-overview strong{font-size:clamp(17px,3vw,25px);overflow-wrap:anywhere}
+.fresh-analysis-overview .fresh-current-digit{color:#ef626f}
+.fresh-analysis-overview>span{align-content:center;color:#ffffff80;font-size:8px;letter-spacing:.08em}
+.fresh-analysis-overview>span.is-live{color:#79e8b1}
+.fresh-analysis-card{margin-top:15px;padding:17px;border:1px solid #ffffff20;border-radius:8px;background:linear-gradient(145deg,#19151e,#100d14)}
+.fresh-analysis-heading{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:17px}
+.fresh-analysis-heading>b{font-size:10px;letter-spacing:.1em}
+.fresh-analysis-heading>small{color:#ffffff75;font-size:7px;letter-spacing:.1em}
+.fresh-analysis-digit-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:7px}
+.fresh-analysis-digit-grid>div{display:flex;min-width:0;flex-direction:column;align-items:center;gap:6px}
+.fresh-analysis-digit-grid span{color:#ffffffd6;font-size:12px;font-weight:700}
+.fresh-analysis-digit-grid>div>i{display:flex;align-items:flex-end;width:100%;height:92px;overflow:hidden;border-radius:3px;background:#ffffff0c}
+.fresh-analysis-digit-grid>div>i>b{display:block;width:100%;min-height:2px;background:linear-gradient(0deg,#d6ad57,#f08ab8);border-radius:3px 3px 0 0}
+.fresh-analysis-digit-grid em{color:#ffffffa3;font-size:8px;font-style:normal}
+.fresh-analysis-digit-grid strong{height:13px;color:#ef626f;font-size:13px;line-height:13px}
+.fresh-analysis-digit-grid>div.is-last-digit>span,.fresh-analysis-digit-grid>div.is-last-digit>em{color:#ff8790}
+.fresh-analysis-digit-grid>div.is-last-digit>i>b{background:#ef626f;box-shadow:0 0 12px #ef626f70}
+.fresh-analysis-legend{display:flex;justify-content:space-between;gap:10px;margin-top:13px;color:#ffffff85;font-size:8px}
+.fresh-analysis-legend span:first-child{display:flex;align-items:center;gap:7px}
+.fresh-analysis-legend .pointer-key{width:7px;height:7px;border-radius:50%;background:#ef626f}
+.fresh-analysis-metric{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:13px 0}
+.fresh-analysis-metric>div{display:grid;grid-template-columns:1fr auto;gap:7px 12px;align-items:center}
+.fresh-analysis-metric span{color:#ffffffc2;font-size:9px;font-weight:700;letter-spacing:.08em}
+.fresh-analysis-metric b{color:#f3d66b;font-size:10px}
+.fresh-analysis-metric i{grid-column:1/-1;display:block;height:7px;overflow:hidden;border-radius:10px;background:#ffffff16}
+.fresh-analysis-metric i>b{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#d6ad57,#f08ab8)}
+.fresh-analysis-ticks{display:flex;flex-wrap:wrap;gap:7px}
+.fresh-analysis-ticks span{width:31px;height:31px;display:grid;place-items:center;border:1px solid #ffffff25;border-radius:5px;background:#211b27;color:#fff;font-size:11px;font-weight:700}
+.fresh-analysis-ticks span.current{border-color:#ef626f;background:#ef626f20;color:#ff8790}
+.fresh-analysis-ticks em{color:#ffffff85;font-size:9px;font-style:normal}
+@media(max-width:600px){.fresh-analysis-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.fresh-analysis-overview>span{grid-column:1/-1}.fresh-analysis-card{padding:12px}.fresh-analysis-digit-grid{gap:3px}.fresh-analysis-digit-grid>div>i{height:62px}.fresh-analysis-digit-grid span{font-size:10px}.fresh-analysis-digit-grid em{font-size:6px}.fresh-analysis-legend{font-size:7px;flex-direction:column}.fresh-analysis-metric{gap:9px}.fresh-analysis-metric span{font-size:8px}}
