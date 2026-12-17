@@ -118,16 +118,19 @@ function App() {
                 setOauthStatus({ stage: 'Waiting for Deriv to authorize the trading session…' });
                 await new Promise<void>((resolve, reject) => {
                     let subscription: { unsubscribe: () => void } | undefined;
+                    let authorizedImmediately = false;
                     const timeoutId = window.setTimeout(() => {
                         subscription?.unsubscribe();
                         reject(new Error('Deriv login was verified, but the trading connection did not finish authorizing within 25 seconds. Please try again.'));
                     }, 25000);
                     subscription = isAuthorized$.subscribe(isAuthorized => {
                         if (!isAuthorized) return;
+                        authorizedImmediately = true;
                         window.clearTimeout(timeoutId);
                         subscription?.unsubscribe();
                         resolve();
                     });
+                    if (authorizedImmediately) subscription.unsubscribe();
                 });
                 setOauthStatus(null);
             } catch (error) {
