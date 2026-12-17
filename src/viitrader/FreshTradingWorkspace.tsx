@@ -94,9 +94,11 @@ const FreshTradingWorkspace = observer(() => {
     const transactionSubscriptionIds = React.useRef(new Set<string>());
 
     useEffect(() => {
+        if (!loggedIn || tab !== 'Analysis Tool') return undefined;
+        setClockNow(Date.now());
         const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [loggedIn, tab]);
 
     // The native Deriv Run Panel Reset confirmation also clears this workspace's
     // transaction list; it never sends a delete request to Deriv.
