@@ -141,6 +141,22 @@ const FreshTradingWorkspace = observer(() => {
 
     const quoteList = useMemo(() => markets.map(x => quotes[x.symbol]).filter(Boolean), [markets, quotes]);
     const selectedQuote = quotes[selected] ?? quoteList[0];
+    const selectedDigits = digitHistory[selected] ?? [];
+    const selectedDigitCounts = selectedDigits.reduce((totals, digit) => { totals[digit] += 1; return totals; }, Array(10).fill(0) as number[]);
+    const selectedDigitPercentages = selectedDigitCounts.map(count => selectedDigits.length ? count * 100 / selectedDigits.length : 0);
+    const selectedLastDigit = quotes[selected]?.lastDigit;
+    const selectedTickHistory = selectedDigits.slice(-24).reverse();
+    const evenPercent = selectedDigits.length ? selectedDigits.filter(digit => digit % 2 === 0).length * 100 / selectedDigits.length : 0;
+    const oddPercent = selectedDigits.length ? 100 - evenPercent : 0;
+    const overPercent = selectedDigits.length ? selectedDigits.filter(digit => digit > 4).length * 100 / selectedDigits.length : 0;
+    const underPercent = selectedDigits.length ? 100 - overPercent : 0;
+    const selectedQuoteHistory = quoteList.filter(q => q.symbol === selected).map(q => q.quote);
+    const movementTicks = selectedDigits.slice(1);
+    const riseCount = movementTicks.filter((digit, index) => digit > selectedDigits[index]).length;
+    const fallCount = movementTicks.filter((digit, index) => digit < selectedDigits[index]).length;
+    const movementTotal = riseCount + fallCount;
+    const risePercent = movementTotal ? riseCount * 100 / movementTotal : 0;
+    const fallPercent = movementTotal ? fallCount * 100 / movementTotal : 0;
     const volatilityMarkets = markets.filter(x => /volatility/i.test(x.name));
     const scanRows = volatilityMarkets.map(market => {
         const samples = digitHistory[market.symbol] ?? [];
@@ -296,7 +312,35 @@ const FreshTradingWorkspace = observer(() => {
                     <div className='fresh-section-title'><h2>Explore tools</h2><small>SELECT A WORKSPACE</small></div>
                     <div className='fresh-tool-grid'>{NAV.filter(x => x !== 'Dashboard').map((item, i) => <button key={item} onClick={() => chooseTab(item)}><i>{String(i + 1).padStart(2, '0')}</i><b>{item}</b><span>↗</span></button>)}</div>
                 </> :
-                tab === 'Analysis Tool' ? <section className='fresh-tool-panel'><small>LIVE MARKET INTELLIGENCE</small><h2>Market analysis</h2><p>Live Deriv tick data. Historical digit activity does not predict the next tick.</p><label>SELECT MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select><div className='fresh-stat'><small>CURRENT QUOTE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for live tick…'}</strong><span>{selectedQuote ? 'Last digit: ' + selectedQuote.lastDigit : 'Waiting for Deriv market data.'}</span></div></section> :
+                tab === 'Analysis Tool' ? <section className='fresh-tool-panel fresh-analysis-tool'>
+                    <small>LIVE DERIV MARKET INTELLIGENCE</small><h2>Market Analysis</h2>
+                    <p>Live tick analysis powered by your connected Deriv account. The red pointer marks the actual last digit from the latest tick. Historical frequencies describe past ticks and do not predict the next result.</p>
+                    <label>SELECT MARKET</label><select value={selected} onChange={e => setSelected(e.target.value)}>{markets.map(x => <option key={x.symbol} value={x.symbol}>{x.name}</option>)}</select>
+                    <div className='fresh-analysis-overview'>
+                        <div><small>CURRENT QUOTE</small><strong>{selectedQuote ? selectedQuote.quote.toFixed(selectedQuote.pipSize) : 'Waiting for live tick…'}</strong></div>
+                        <div><small>LAST DIGIT</small><strong className='fresh-current-digit'>{selectedLastDigit ?? '—'}</strong></div>
+                        <div><small>TICKS COLLECTED</small><strong>{selectedDigits.length}/1000</strong></div>
+                        <span className={connectionStatus === CONNECTION_STATUS.OPENED ? 'is-live' : ''}>{connectionStatus === CONNECTION_STATUS.OPENED ? '● DERIV LIVE FEED' : '○ WAITING FOR DERIV CONNECTION'}</span>
+                    </div>
+                    <div className='fresh-analysis-card'>
+                        <div className='fresh-analysis-heading'><b>DIGIT DISTRIBUTION</b><small>0–9 · LIVE PERCENTAGE</small></div>
+                        <div className='fresh-analysis-digit-grid'>{selectedDigitPercentages.map((pct, digit) => <div className={selectedLastDigit === digit ? 'is-last-digit' : ''} key={digit}>
+                            <span>{digit}</span><i><b style={{height: Math.max(2, Math.min(100, pct * 5)) + '%'}} /></i><em>{pct.toFixed(1)}%</em>
+                            <strong aria-label={selectedLastDigit === digit ? 'Current last digit' : undefined}>{selectedLastDigit === digit ? '▲' : ''}</strong>
+                        </div>)}</div>
+                        <div className='fresh-analysis-legend'><span><i className='pointer-key' /> Red arrow = latest tick last digit</span><span>{selectedDigits.length} ticks in sample</span></div>
+                    </div>
+                    <div className='fresh-analysis-card'>
+                        <div className='fresh-analysis-heading'><b>MARKET PERCENTAGES</b><small>BASED ON COLLECTED TICKS</small></div>
+                        <div className='fresh-analysis-metric'><div><span>EVEN</span><b>{evenPercent.toFixed(1)}%</b><i><b style={{width: evenPercent + '%'}} /></i></div><div><span>ODD</span><b>{oddPercent.toFixed(1)}%</b><i><b style={{width: oddPercent + '%'}} /></i></div></div>
+                        <div className='fresh-analysis-metric'><div><span>OVER 4</span><b>{overPercent.toFixed(1)}%</b><i><b style={{width: overPercent + '%'}} /></i></div><div><span>UNDER 5</span><b>{underPercent.toFixed(1)}%</b><i><b style={{width: underPercent + '%'}} /></i></div></div>
+                        <div className='fresh-analysis-metric'><div><span>RISE</span><b>{risePercent.toFixed(1)}%</b><i><b style={{width: risePercent + '%'}} /></i></div><div><span>FALL</span><b>{fallPercent.toFixed(1)}%</b><i><b style={{width: fallPercent + '%'}} /></i></div></div>
+                    </div>
+                    <div className='fresh-analysis-card'>
+                        <div className='fresh-analysis-heading'><b>RECENT LAST DIGITS</b><small>NEWEST FIRST</small></div>
+                        <div className='fresh-analysis-ticks'>{selectedTickHistory.length ? selectedTickHistory.map((digit, index) => <span className={index === 0 ? 'current' : ''} key={index}>{digit}</span>) : <em>Waiting for the first Deriv tick…</em>}</div>
+                    </div>
+                </section> :
                 tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner'>
                     <small>LIVE TICK MARKET INTELLIGENCE</small>
                     <h2>AI Scanner</h2>
