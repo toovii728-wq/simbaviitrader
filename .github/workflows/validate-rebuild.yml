@@ -31,6 +31,18 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Validate downloadable DBot XML
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          for path in (
+              "public/free-bots/high-tick-only.xml",
+              "public/free-bots/low-tick-only.xml",
+          ):
+              root = ET.parse(path).getroot()
+              purchases = root.findall(".//block[@type='purchase']")
+              assert len(purchases) == 1, f"{path} must contain exactly one purchase block"
+          PY
       - name: Type-check
         run: npm run type-check
       - name: Run automated tests
