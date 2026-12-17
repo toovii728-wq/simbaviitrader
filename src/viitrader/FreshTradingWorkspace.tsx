@@ -69,6 +69,7 @@ const FreshTradingWorkspace = observer(() => {
     const [tab, setTab] = useState<Tab>('Dashboard');
     const [quotes, setQuotes] = useState<Record<string, Quote>>({});
     const [digitHistory, setDigitHistory] = useState<Record<string, number[]>>({});
+    const [quoteHistory, setQuoteHistory] = useState<Record<string, number[]>>({});
     const [marketRefresh, setMarketRefresh] = useState(0);
     const [scanMode, setScanMode] = useState<'OVER_UNDER' | 'EVEN_ODD'>('OVER_UNDER');
     const [risk, setRisk] = useState({ takeProfit: '10', stopLoss: '20', stake: '1', durationTicks: '1' });
@@ -118,6 +119,7 @@ const FreshTradingWorkspace = observer(() => {
             const pipSize = Math.max(0, Math.min(8, Number(tick.pip_size ?? 2)));
             const digits = quote.toFixed(pipSize).replace('.', '').replace('-', '');
             setDigitHistory(current => ({ ...current, [symbol]: [...(current[symbol] ?? []), Number(digits.slice(-1))].slice(-SCAN_TICKS) }));
+            setQuoteHistory(current => ({ ...current, [symbol]: [...(current[symbol] ?? []), quote].slice(-SCAN_TICKS) }));
             setQuotes(current => ({
                 ...current,
                 [symbol]: {
@@ -150,10 +152,10 @@ const FreshTradingWorkspace = observer(() => {
     const oddPercent = selectedDigits.length ? 100 - evenPercent : 0;
     const overPercent = selectedDigits.length ? selectedDigits.filter(digit => digit > 4).length * 100 / selectedDigits.length : 0;
     const underPercent = selectedDigits.length ? 100 - overPercent : 0;
-    const selectedQuoteHistory = quoteList.filter(q => q.symbol === selected).map(q => q.quote);
-    const movementTicks = selectedDigits.slice(1);
-    const riseCount = movementTicks.filter((digit, index) => digit > selectedDigits[index]).length;
-    const fallCount = movementTicks.filter((digit, index) => digit < selectedDigits[index]).length;
+    const selectedQuoteHistory = quoteHistory[selected] ?? [];
+    const quoteMoves = selectedQuoteHistory.slice(1).map((quote, index) => quote - selectedQuoteHistory[index]);
+    const riseCount = quoteMoves.filter(change => change > 0).length;
+    const fallCount = quoteMoves.filter(change => change < 0).length;
     const movementTotal = riseCount + fallCount;
     const risePercent = movementTotal ? riseCount * 100 / movementTotal : 0;
     const fallPercent = movementTotal ? fallCount * 100 / movementTotal : 0;
