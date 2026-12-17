@@ -88,6 +88,18 @@ const FreshTradingWorkspace = observer(() => {
     const [tradeResults, setTradeResults] = useState<TradeResult[]>([]);
     const [transactions, setTransactions] = useState<LiveTransaction[]>([]);
 
+    // The native Deriv Run Panel Reset confirmation also clears this workspace's
+    // transaction list; it never sends a delete request to Deriv.
+    useEffect(() => {
+        const clearWorkspaceTransactions = () => {
+            setTransactions([]);
+            setTradeResults([]);
+            setTradeStatus('');
+        };
+        window.addEventListener('simbavii:clear-workspace-transactions', clearWorkspaceTransactions);
+        return () => window.removeEventListener('simbavii:clear-workspace-transactions', clearWorkspaceTransactions);
+    }, []);
+
     const markets = useMemo<Market[]>(() => {
         const raw = Array.isArray(api_base.active_symbols) ? api_base.active_symbols : [];
         const live = raw.filter((x: any) => /volatility|boom|crash|step/i.test(x.display_name ?? x.market_display_name ?? ''))
