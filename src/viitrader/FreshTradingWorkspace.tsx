@@ -87,6 +87,13 @@ const FreshTradingWorkspace = observer(() => {
     const [tradeStatus, setTradeStatus] = useState('');
     const [tradeResults, setTradeResults] = useState<TradeResult[]>([]);
     const [transactions, setTransactions] = useState<LiveTransaction[]>([]);
+    const [lastTickAt, setLastTickAt] = useState<Record<string, number>>({});
+    const [clockNow, setClockNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     // The native Deriv Run Panel Reset confirmation also clears this workspace's
     // transaction list; it never sends a delete request to Deriv.
@@ -133,6 +140,7 @@ const FreshTradingWorkspace = observer(() => {
         const messageStream = api.onMessage?.();
 
         const appendLiveTick = (symbol: string, item: { digit: number; quote: number; pipSize: number; epoch: number }) => {
+            setLastTickAt(current => ({ ...current, [symbol]: Date.now() }));
             setDigitHistory(current => ({
                 ...current,
                 [symbol]: [...(current[symbol] ?? []), item.digit].slice(-SCAN_TICKS),
@@ -276,6 +284,7 @@ const FreshTradingWorkspace = observer(() => {
 
     const quoteList = useMemo(() => markets.map(x => quotes[x.symbol]).filter(Boolean), [markets, quotes]);
     const selectedQuote = quotes[selected] ?? quoteList[0];
+    const selectedFeedIsFresh = connectionStatus === CONNECTION_STATUS.OPENED && typeof lastTickAt[selected] === 'number' && clockNow - lastTickAt[selected] < 15000;
     const selectedDigits = digitHistory[selected] ?? [];
     const selectedDigitCounts = selectedDigits.reduce((totals, digit) => { totals[digit] += 1; return totals; }, Array(10).fill(0) as number[]);
     const selectedDigitPercentages = selectedDigitCounts.map(count => selectedDigits.length ? count * 100 / selectedDigits.length : 0);
@@ -477,7 +486,7 @@ const FreshTradingWorkspace = observer(() => {
                         <div><span>RISE <b>{risePercent.toFixed(1)}%</b></span><span>FALL <b>{fallPercent.toFixed(1)}%</b></span><i><b style={{width: risePercent + '%'}}/></i></div>
                         <div><span>OVER 4 <b>{overPercent.toFixed(1)}%</b></span><span>UNDER 5 <b>{underPercent.toFixed(1)}%</b></span><i><b style={{width: overPercent + '%'}}/></i></div>
                     </div>
-                    <div className='reference-analysis-foot'><span>{selectedDigits.length}/1000 TICKS COLLECTED</span><span>{connectionStatus === CONNECTION_STATUS.OPENED ? '● DERIV LIVE FEED' : '○ WAITING FOR CONNECTION'}</span></div>
+                    <div className='reference-analysis-foot'><span>{selectedDigits.length}/1000 TICKS COLLECTED</span><span>{selectedFeedIsFresh ? '● DERIV LIVE FEED' : connectionStatus === CONNECTION_STATUS.OPENED ? '○ WAITING FOR LIVE TICK' : '○ DERIV DISCONNECTED'}</span></div>
                     <p className='reference-disclaimer'>The red arrow identifies the latest tick's last digit. Percentages describe collected historical ticks; they do not predict or guarantee the next result.</p>
                 </section> :
                 tab === 'AI Scanner' ? <section className='fresh-tool-panel fresh-ai-scanner fresh-ai-compact'>
