@@ -660,7 +660,7 @@ const FreshTradingWorkspace = observer(() => {
                             {scanMode === 'EVEN_ODD' && bestScanRow.odd && <button className='fresh-load-signal' onClick={() => loadSignalIntoBot(bestScanRow, 'ODD', bestScanRow.lowEven.digit)}>LOAD BOT · ODD</button>}
                         </div>
                         <p>This market best matches the selected rules in the available sample. This is not a guarantee of profit; test on a Demo account first.</p>
-                    </article> : hasScanned ? <div className='fresh-empty'>Hakuna Volatility market iliyokidhi vigezo vyote kwa sasa. Endelea kusubiri ticks zaidi kisha bonyeza SCAN tena.</div> : <div className='fresh-empty'>Scanner iko tayari. Bonyeza SCAN ili ichague market bora iliyokidhi masharti.</div>}
+                    </article> : hasScanned ? <div className='fresh-empty'>No Volatility market currently meets every scanner condition. Wait for more ticks, then select SCAN again.</div> : <div className='fresh-empty'>Scanner is ready. Select SCAN to find the strongest market match.</div>}
                     {loadError && <div className='fresh-error' role='alert'>{loadError}</div>}
                     {connectionStatus !== CONNECTION_STATUS.OPENED && <div className='fresh-trade-status'>Unganisha Deriv account ili scanner ipokee live ticks.</div>}
                     <div className='fresh-scan-footnote'>Martingale: OFF · Fixed stake · No automatic trades. Scanner uses historical tick frequencies and cannot guarantee a profitable result.</div>
