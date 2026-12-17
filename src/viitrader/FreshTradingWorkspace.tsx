@@ -89,6 +89,9 @@ const FreshTradingWorkspace = observer(() => {
     const [transactions, setTransactions] = useState<LiveTransaction[]>([]);
     const [lastTickAt, setLastTickAt] = useState<Record<string, number>>({});
     const [clockNow, setClockNow] = useState(() => Date.now());
+    const watchedContractIds = React.useRef(new Set<number>());
+    const contractSubscriptionIds = React.useRef(new Map<number, string>());
+    const transactionSubscriptionIds = React.useRef(new Set<string>());
 
     useEffect(() => {
         const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
@@ -267,6 +270,130 @@ const FreshTradingWorkspace = observer(() => {
         };
     }, [loggedIn, connectionStatus, markets]);
 
+    const subscribeToOpenContract = (contractId: number) => {
+        if (watchedContractIds.current.has(contractId)) return;
+        const api = api_base.api;
+        if (!api) return;
+        watchedContractIds.current.add(contractId);
+        void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+            proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
+        }).then(response => {
+            const subscriptionId = response?.subscription?.id;
+            if (subscriptionId) contractSubscriptionIds.current.set(contractId, String(subscriptionId));
+            if (response?.error) {
+                watchedContractIds.current.delete(contractId);
+                console.warn('[Transactions] Open-contract subscription failed', response.error.message);
+            }
+        }).catch(error => {
+            watchedContractIds.current.delete(contractId);
+            console.warn('[Transactions] Open-contract subscription failed', error);
+        });
+    };
+
+    // Subscribe to the account-wide Deriv transaction stream so the top-level
+    // Transactions page includes DBot purchases as well as manual and bulk trades.
+    useEffect(() => {
+        const api = api_base.api;
+        if (!loggedIn || connectionStatus !== CONNECTION_STATUS.OPENED || !api) return undefined;
+
+        let disposed = false;
+        const listener = api.onMessage?.()?.subscribe((message: any) => {
+            const data = message?.data ?? message;
+            if (data?.msg_type === 'transaction') {
+                const transaction = data.transaction;
+                const contractId = Number(transaction?.contract_id);
+                if (transaction?.action === 'buy' && Number.isFinite(contractId) && contractId > 0) {
+                    const symbol = String(transaction.symbol ?? transaction.underlying ?? 'Unknown market');
+                    const contractType = String(transaction.contract_type ?? transaction.contract_type_name ?? 'Contract');
+                    setTransactions(current => {
+                        const existing = current.find(item => item.contractId === contractId);
+                        const amount = Number(transaction.amount);
+                        const buyPrice = Number.isFinite(amount) ? Math.abs(amount) : existing?.buyPrice;
+                        const item: LiveTransaction = {
+                            ...existing,
+                            contractId,
+                            symbol,
+                            contractType,
+                            buyPrice,
+                            payout: existing?.payout,
+                            profit: existing?.profit ?? 0,
+                            status: existing?.status ?? 'OPEN · WAITING FOR LIVE UPDATES',
+                        };
+                        return [item, ...current.filter(entry => entry.contractId !== contractId)].slice(0, 100);
+                    });
+                    subscribeToOpenContract(contractId);
+                }
+                return;
+            }
+
+            if (data?.msg_type === 'proposal_open_contract' && data.proposal_open_contract) {
+                const contract = data.proposal_open_contract;
+                const contractId = Number(contract.contract_id);
+                if (!Number.isFinite(contractId) || contractId <= 0) return;
+                setTransactions(current => {
+                    const existing = current.find(item => item.contractId === contractId);
+                    const numberOrFallback = (value: unknown, fallback?: number) => {
+                        if (value === undefined || value === null || value === '') return fallback;
+                        const parsed = Number(value);
+                        return Number.isFinite(parsed) ? parsed : fallback;
+                    };
+                    const item: LiveTransaction = {
+                        ...existing,
+                        contractId,
+                        symbol: String(contract.underlying ?? contract.symbol ?? existing?.symbol ?? 'Unknown market'),
+                        contractType: String(contract.contract_type ?? existing?.contractType ?? 'Contract'),
+                        buyPrice: numberOrFallback(contract.buy_price, existing?.buyPrice),
+                        payout: numberOrFallback(contract.payout, existing?.payout),
+                        profit: numberOrFallback(contract.profit, existing?.profit ?? 0),
+                        status: String(contract.status ?? existing?.status ?? 'OPEN'),
+                        entrySpot: numberOrFallback(contract.entry_spot, existing?.entrySpot),
+                        currentSpot: numberOrFallback(contract.current_spot, existing?.currentSpot),
+                        exitSpot: numberOrFallback(contract.exit_spot, existing?.exitSpot),
+                    };
+                    return [item, ...current.filter(entry => entry.contractId !== contractId)].slice(0, 100);
+                });
+
+                if (contract.status && contract.status !== 'open') {
+                    const subscriptionId = contractSubscriptionIds.current.get(contractId);
+                    if (subscriptionId) {
+                        try { api.send({ forget: subscriptionId }); } catch (error) {
+                            console.warn('[Transactions] Unable to close completed contract stream', error);
+                        }
+                    }
+                    contractSubscriptionIds.current.delete(contractId);
+                    watchedContractIds.current.delete(contractId);
+                }
+            }
+        });
+
+        void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
+            transaction: 1, subscribe: 1,
+        }).then(response => {
+            const subscriptionId = response?.subscription?.id;
+            if (!subscriptionId) return;
+            if (disposed) api.send({ forget: subscriptionId });
+            else transactionSubscriptionIds.current.add(String(subscriptionId));
+        }).catch(error => console.warn('[Transactions] Account transaction stream failed', error));
+
+        return () => {
+            disposed = true;
+            listener?.unsubscribe?.();
+            transactionSubscriptionIds.current.forEach(id => {
+                try { api.send({ forget: id }); } catch (error) {
+                    console.warn('[Transactions] Unable to stop account transaction stream', error);
+                }
+            });
+            transactionSubscriptionIds.current.clear();
+            contractSubscriptionIds.current.forEach(id => {
+                try { api.send({ forget: id }); } catch (error) {
+                    console.warn('[Transactions] Unable to stop open-contract stream', error);
+                }
+            });
+            contractSubscriptionIds.current.clear();
+            watchedContractIds.current.clear();
+        };
+    }, [loggedIn, connectionStatus]);
+
     const watchTrade = (trade: any, symbol: string, contract: TradeContract) => {
         const contractId = Number(trade.contract_id);
         if (!contractId) return;
@@ -274,12 +401,7 @@ const FreshTradingWorkspace = observer(() => {
             contractId, symbol, contractType: contract, buyPrice: Number(trade.buy_price),
             payout: Number(trade.payout), profit: 0, status: 'OPEN · WAITING FOR LIVE UPDATES',
         }, ...current.filter(item => item.contractId !== contractId)].slice(0, 100));
-        const api = api_base.api;
-        if (api) {
-            void (api.send as unknown as (request: Record<string, unknown>) => Promise<any>)({
-                proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
-            }).catch((error: any) => console.warn('[Transactions] Subscription failed', error));
-        }
+        subscribeToOpenContract(contractId);
     };
 
     const quoteList = useMemo(() => markets.map(x => quotes[x.symbol]).filter(Boolean), [markets, quotes]);
