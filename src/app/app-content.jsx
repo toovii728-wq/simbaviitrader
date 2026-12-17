@@ -119,7 +119,7 @@ const AppContent = observer(() => {
             }
 
             let timeoutId;
-            const timeout = new Promise<void>(resolve => {
+            const timeout = new Promise(resolve => {
                 timeoutId = setTimeout(() => {
                     console.warn('[SIMBAVII] Active-symbol retrieval timed out; keeping the workspace available.');
                     resolve();
