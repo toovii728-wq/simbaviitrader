@@ -1,0 +1,283 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import { api_base } from '@/external/bot-skeleton';
+import { useStore } from '@/hooks/useStore';
+import { useApiBase } from '@/hooks/useApiBase';
+import './myg.scss';
+
+type VolatilitySymbol = { symbol: string; display_name: string };
+type ApiMessage = { data?: any; msg_type?: string; req_id?: number; error?: { message?: string } };
+let nextRequestId = 810000;
+
+const DURATION_TICKS = 5;
+
+const sendRequest = (payload: Record<string, unknown>, timeoutMs = 15000): Promise<any> =>
+    new Promise((resolve, reject) => {
+        const api = api_base.api;
+        if (!api) {
+            reject(new Error('Deriv connection is not ready.'));
+            return;
+        }
+        const req_id = ++nextRequestId;
+        const subscription = api.onMessage().subscribe((message: ApiMessage) => {
+            const data = message?.data ?? message;
+            if (data?.req_id !== req_id) return;
+            subscription.unsubscribe();
+            window.clearTimeout(timer);
+            if (data.error) reject(new Error(data.error.message || 'Deriv request failed.'));
+            else resolve(data);
+        });
+        const timer = window.setTimeout(() => {
+            subscription.unsubscribe();
+            reject(new Error('Deriv request timed out. Please try again.'));
+        }, timeoutMs);
+        api.send({ ...payload, req_id });
+    });
+
+const waitForContract = (contractId: number): Promise<any> =>
+    new Promise((resolve, reject) => {
+        const api = api_base.api;
+        if (!api) {
+            reject(new Error('Deriv connection was lost.'));
+            return;
+        }
+        const req_id = ++nextRequestId;
+        const subscription = api.onMessage().subscribe((message: ApiMessage) => {
+            const data = message?.data ?? message;
+            if (data?.error && data?.req_id === req_id) {
+                subscription.unsubscribe();
+                window.clearTimeout(timer);
+                reject(new Error(data.error.message || 'Could not monitor contract.'));
+                return;
+            }
+            const contract = data?.proposal_open_contract;
+            if (contract?.contract_id !== contractId) return;
+            if (contract.status && contract.status !== 'open') {
+                subscription.unsubscribe();
+                window.clearTimeout(timer);
+                resolve(contract);
+            }
+        });
+        const timer = window.setTimeout(() => {
+            subscription.unsubscribe();
+            reject(new Error('Timed out waiting for the contract result. Check Deriv statement before restarting.'));
+        }, 120000);
+        api.send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1, req_id });
+    });
+
+const Myg = observer(() => {
+    const { client } = useStore();
+    const { connectionStatus, isAuthorized } = useApiBase();
+    const [symbols, setSymbols] = useState<VolatilitySymbol[]>([]);
+    const [market, setMarket] = useState('R_100');
+    const [stake, setStake] = useState('1');
+    const [highPred, setHighPred] = useState('1');
+    const [lowPred, setLowPred] = useState('1');
+    const [mode, setMode] = useState<'once' | 'loop'>('once');
+    const [takeProfit, setTakeProfit] = useState('10');
+    const [stopLoss, setStopLoss] = useState('20');
+    const [running, setRunning] = useState(false);
+    const [pairs, setPairs] = useState(0);
+    const [pnl, setPnl] = useState(0);
+    const [logs, setLogs] = useState<string[]>([]);
+    const runningRef = useRef(false);
+    const pnlRef = useRef(0);
+
+    const addLog = useCallback((message: string) => {
+        setLogs(previous => [...previous.slice(-99), `[${new Date().toLocaleTimeString()}] ${message}`]);
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        const loadSymbols = async () => {
+            try {
+                const response = await sendRequest({ active_symbols: 'brief', product_type: 'basic' });
+                if (cancelled) return;
+                const allSymbols = (response.active_symbols || []) as any[];
+                const volatility = allSymbols
+                    .filter(item => /volatility/i.test(item.display_name || item.market_display_name || ''))
+                    .map(item => ({ symbol: item.symbol, display_name: item.display_name || item.symbol }))
+                    .filter(item => Boolean(item.symbol))
+                    .sort((a, b) => a.display_name.localeCompare(b.display_name));
+                setSymbols(volatility);
+                if (volatility.length && !volatility.some(item => item.symbol === market)) {
+                    setMarket(volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol);
+                }
+                if (!volatility.length) addLog('Deriv returned no Volatility indices for this account/session.');
+            } catch (error) {
+                if (!cancelled) addLog(error instanceof Error ? error.message : 'Could not load Volatility indices.');
+            }
+        };
+        if (connectionStatus === 'opened' && api_base.api) loadSymbols();
+        return () => {
+            cancelled = true;
+        };
+    }, [connectionStatus, addLog]);
+
+    const executeLeg = async (contractType: 'TICKHIGH' | 'TICKLOW', selectedTick: number, amount: number) => {
+        const proposal = await sendRequest({
+            proposal: 1,
+            amount,
+            basis: 'stake',
+            contract_type: contractType,
+            currency: client.currency,
+            duration: DURATION_TICKS,
+            duration_unit: 't',
+            selected_tick: selectedTick,
+            underlying_symbol: market,
+        });
+        const proposalId = proposal?.proposal?.id;
+        if (!proposalId) throw new Error(`Deriv did not return a ${contractType} price proposal.`);
+        const purchase = await sendRequest({ buy: proposalId, price: amount });
+        const contractId = purchase?.buy?.contract_id;
+        if (!contractId) throw new Error(`Deriv did not return a ${contractType} contract ID.`);
+        addLog(`BOUGHT ${contractType} · ${market} · predicted tick ${selectedTick} · contract #${contractId}`);
+        return waitForContract(Number(contractId));
+    };
+
+    const runPair = async () => {
+        const amount = Number(stake);
+        const highTick = Number(highPred);
+        const lowTick = Number(lowPred);
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid stake amount.');
+        if (!Number.isInteger(highTick) || highTick < 1 || highTick > DURATION_TICKS) throw new Error('High Tick prediction must be between 1 and 5.');
+        if (!Number.isInteger(lowTick) || lowTick < 1 || lowTick > DURATION_TICKS) throw new Error('Low Tick prediction must be between 1 and 5.');
+        if (!market) throw new Error('Select a Volatility index first.');
+        if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
+
+        const pairNumber = pairs + 1;
+        setPairs(pairNumber);
+        addLog(`PAIR #${pairNumber} · ${market} · requesting HIGH and LOW proposals`);
+
+        // Both proposals are requested together, then both real contracts are bought together.
+        const results = await Promise.all([
+            executeLeg('TICKHIGH', highTick, amount),
+            executeLeg('TICKLOW', lowTick, amount),
+        ]);
+        const pairProfit = results.reduce((sum, contract) => sum + Number(contract.profit || 0), 0);
+        pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
+        setPnl(pnlRef.current);
+        results.forEach((contract, index) => {
+            const type = index === 0 ? 'TICKHIGH' : 'TICKLOW';
+            addLog(`${type} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
+        });
+        addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
+        return pnlRef.current;
+    };
+
+    const start = async () => {
+        if (runningRef.current) return;
+        if (connectionStatus !== 'opened' || !isAuthorized || !client.is_logged_in) {
+            addLog('Log in to Deriv and wait for the account connection before starting MYG.');
+            return;
+        }
+        runningRef.current = true;
+        setRunning(true);
+        addLog(`MYG started · ${mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}`);
+        try {
+            do {
+                const total = await runPair();
+                const tp = Number(takeProfit) || 0;
+                const sl = Number(stopLoss) || 0;
+                if ((tp > 0 && total >= tp) || (sl > 0 && total <= -sl)) {
+                    addLog('Take-profit / stop-loss limit reached. MYG stopped.');
+                    break;
+                }
+            } while (runningRef.current && mode === 'loop');
+        } catch (error) {
+            addLog(error instanceof Error ? error.message : 'MYG stopped because of a Deriv error.');
+        } finally {
+            runningRef.current = false;
+            setRunning(false);
+            addLog('MYG stopped.');
+        }
+    };
+
+    const stop = () => {
+        runningRef.current = false;
+        setRunning(false);
+        addLog('Stop requested. MYG will not open another pair; any active Deriv contracts will continue to settle.');
+    };
+
+    const resetStats = () => {
+        if (runningRef.current) return;
+        setPairs(0);
+        pnlRef.current = 0;
+        setPnl(0);
+        setLogs([]);
+    };
+
+    const connected = connectionStatus === 'opened' && isAuthorized && client.is_logged_in;
+
+    return (
+        <section className='myg'>
+            <header className='myg__header'>
+                <div>
+                    <h2>MYG</h2>
+                    <p>Deriv Highest / Lowest Tick · 5 ticks per contract</p>
+                </div>
+                <span className={connected ? 'myg__connection myg__connection--online' : 'myg__connection'}>
+                    <i /> {connected ? 'Deriv connected' : 'Connect Deriv account'}
+                </span>
+            </header>
+
+            <div className='myg__stats'>
+                <div><span>Pairs</span><strong>{pairs}</strong></div>
+                <div><span>Session P/L</span><strong className={pnl >= 0 ? 'myg__positive' : 'myg__negative'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} {client.currency || ''}</strong></div>
+                <div><span>Contract duration</span><strong>5 ticks</strong></div>
+            </div>
+
+            <div className='myg__settings'>
+                <label>Volatility index
+                    <select value={market} onChange={event => setMarket(event.target.value)} disabled={running || !symbols.length}>
+                        {symbols.map(item => <option key={item.symbol} value={item.symbol}>{item.display_name}</option>)}
+                    </select>
+                </label>
+                <label>Stake per contract
+                    <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
+                </label>
+                <label>High Tick prediction (1–5)
+                    <select value={highPred} onChange={event => setHighPred(event.target.value)} disabled={running}>
+                        {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                </label>
+                <label>Low Tick prediction (1–5)
+                    <select value={lowPred} onChange={event => setLowPred(event.target.value)} disabled={running}>
+                        {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                </label>
+                <label>Run mode
+                    <select value={mode} onChange={event => setMode(event.target.value as 'once' | 'loop')} disabled={running}>
+                        <option value='once'>One pair</option>
+                        <option value='loop'>Repeat pairs</option>
+                    </select>
+                </label>
+                <label>Take profit (account currency)
+                    <input type='number' min='0' step='0.01' value={takeProfit} onChange={event => setTakeProfit(event.target.value)} disabled={running} />
+                </label>
+                <label>Stop loss (account currency)
+                    <input type='number' min='0' step='0.01' value={stopLoss} onChange={event => setStopLoss(event.target.value)} disabled={running} />
+                </label>
+            </div>
+
+            <div className='myg__actions'>
+                <button type='button' className='myg__start' onClick={start} disabled={running || !connected || !symbols.length}>Start MYG</button>
+                <button type='button' className='myg__stop' onClick={stop} disabled={!running}>Stop</button>
+                <button type='button' className='myg__reset' onClick={resetStats} disabled={running}>Reset stats</button>
+            </div>
+
+            <div className='myg__notice'>
+                MYG places two real Deriv contracts for each pair (TICKHIGH and TICKLOW). Stop prevents the next pair; it does not automatically cancel contracts already bought. Test on a demo account first.
+            </div>
+
+            <div className='myg__journal'>
+                <div className='myg__journal-title'><strong>MYG Journal</strong><span>{logs.length} events</span></div>
+                <div className='myg__journal-lines' aria-live='polite'>
+                    {logs.length ? logs.map((line, index) => <div key={index}>{line}</div>) : <p>MYG activity will appear here.</p>}
+                </div>
+            </div>
+        </section>
+    );
+});
+
+export default Myg;
