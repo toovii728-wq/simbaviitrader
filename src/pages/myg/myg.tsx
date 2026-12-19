@@ -239,7 +239,7 @@ const Myg = observer(() => {
 
         const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
-        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string; payoutAmount?: number }>;
+        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string; targetPayoutMult?: number }>;
         if (tradeMode === 'high-payout') {
             const tickResponse = await sendRequest({ ticks: market });
             const entryPrice = Number(tickResponse?.tick?.quote);
@@ -256,7 +256,7 @@ const Myg = observer(() => {
                 label: leg.side,
                 duration: leg.duration,
                 barrier: leg.barrier,
-                payoutAmount: Number((leg.stake * leg.payoutMult).toFixed(2)),
+                targetPayoutMult: leg.payoutMult,
             }));
             addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks, payout target ×${highMult} · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks, payout target ×${lowMult}`);
         } else if (tradeMode === 'higher-lower') {
@@ -282,8 +282,9 @@ const Myg = observer(() => {
         const proposals = await Promise.all(proposalRequests.map(request =>
             sendRequest({
                 proposal: 1,
-                amount: request.payoutAmount ?? amount,
-                basis: request.payoutAmount !== undefined ? 'payout' : 'stake',
+                amount,
+                // The current Deriv API accepts stake basis only; payout basis fails validation.
+                basis: 'stake',
                 contract_type: request.contractType,
                 currency: client.currency,
                 duration: request.duration,
@@ -307,10 +308,14 @@ const Myg = observer(() => {
             if (!proposalId || !Number.isFinite(askPrice) || askPrice <= 0) {
                 throw new Error(`Deriv returned an invalid ${request.contractType} proposal price.`);
             }
-            if (request.payoutAmount !== undefined && askPrice > amount + 0.000001) {
-                throw new Error(`${request.contractType} payout ×${request.payoutAmount / amount} needs ${askPrice.toFixed(2)} stake, above your ${amount.toFixed(2)} limit. Lower the payout multiplier or increase stake.`);
+            const quotedPayout = Number(response?.proposal?.payout);
+            if (request.targetPayoutMult !== undefined) {
+                const actualMultiplier = Number.isFinite(quotedPayout) && askPrice > 0 ? quotedPayout / askPrice : 0;
+                if (actualMultiplier + 0.000001 < request.targetPayoutMult) {
+                    throw new Error(`${request.contractType} quoted payout multiplier is ${actualMultiplier.toFixed(2)}×, below your ${request.targetPayoutMult.toFixed(2)}× target. Deriv sets the payout for this contract; reduce the target or adjust the barrier/duration.`);
+                }
             }
-            return sendRequest({ buy: proposalId, price: amount });
+            return sendRequest({ buy: proposalId, price: askPrice });
         }));
         const contractIds = purchases.map((response, index) => {
             const contractId = response?.buy?.contract_id;
@@ -489,7 +494,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Payout Pair requests a target payout equal to stake × multiplier, with HIGHER using a positive relative barrier and LOWER using a negative relative barrier. Deriv calculates the required stake; MYG refuses to buy if that cost exceeds your entered stake limit. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
