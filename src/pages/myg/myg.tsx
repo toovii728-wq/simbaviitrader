@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { api_base } from '@/external/bot-skeleton';
+import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useStore } from '@/hooks/useStore';
 import { useApiBase } from '@/hooks/useApiBase';
 import './myg.scss';
 
 type VolatilitySymbol = { symbol: string; display_name: string };
-type ApiMessage = { data?: any; msg_type?: string; req_id?: number; error?: { message?: string } };
 let nextRequestId = 810000;
 
 const DURATION_TICKS = 5;
@@ -19,7 +19,7 @@ const sendRequest = (payload: Record<string, unknown>, timeoutMs = 15000): Promi
             return;
         }
         const req_id = ++nextRequestId;
-        const subscription = api.onMessage().subscribe((message: ApiMessage) => {
+        const subscription = api.onMessage().subscribe((message: any) => {
             const data = message?.data ?? message;
             if (data?.req_id !== req_id) return;
             subscription.unsubscribe();
@@ -109,7 +109,7 @@ const Myg = observer(() => {
                 if (!cancelled) addLog(error instanceof Error ? error.message : 'Could not load Volatility indices.');
             }
         };
-        if (connectionStatus === 'opened' && api_base.api) loadSymbols();
+        if (connectionStatus === CONNECTION_STATUS.OPENED && api_base.api) loadSymbols();
         return () => {
             cancelled = true;
         };
@@ -177,7 +177,7 @@ const Myg = observer(() => {
 
     const start = async () => {
         if (runningRef.current) return;
-        if (connectionStatus !== 'opened' || !isAuthorized || !client.is_logged_in) {
+        if (connectionStatus !== CONNECTION_STATUS.OPENED || !isAuthorized || !client.is_logged_in) {
             addLog('Log in to Deriv and wait for the account connection before starting MYG.');
             return;
         }
