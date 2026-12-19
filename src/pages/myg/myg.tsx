@@ -96,15 +96,40 @@ const Myg = observer(() => {
             try {
                 const response = await sendRequest({ active_symbols: 'full' });
                 const allSymbols = (response?.active_symbols || response?.data?.active_symbols || []) as any[];
+                // Use the live Deriv active_symbols response as the source of truth.
+                // Do not hard-code symbol codes for indices that may not be enabled for this account.
+                const volatilityOrder = [
+                    /volatility\\s*15(?!\\d)/i,
+                    /volatility\\s*10(?!\\d)/i,
+                    /volatility\\s*25(?!\\d)/i,
+                    /volatility\\s*30(?!\\d)/i,
+                    /volatility\\s*50(?!\\d)/i,
+                    /volatility\\s*70(?!\\d)/i,
+                    /volatility\\s*90(?!\\d)/i,
+                    /volatility\\s*100(?!\\d)/i,
+                    /volatility\\s*1\\s*\\(\\s*1s\\s*\\)/i,
+                ];
                 const volatility = allSymbols
                     .filter(item => {
                         const name = `${item.display_name || ''} ${item.market_display_name || ''} ${item.submarket_display_name || ''}`;
-                        const knownVolatilitySymbol = /^(R_(10|25|50|75|100)|1HZ(10|25|50|75|100|150|250)V)$/.test(item.symbol || '');
+                        const knownVolatilitySymbol = /^(R_(10|25|50|75|100)|1HZ(10|15|25|30|50|75|100|150|250)V)$/.test(item.symbol || '');
                         return /volatility/i.test(name) || knownVolatilitySymbol;
                     })
-                    .map(item => ({ symbol: item.symbol, display_name: item.display_name || item.symbol }))
+                    .map(item => ({
+                        symbol: item.symbol,
+                        display_name: item.display_name || item.symbol,
+                    }))
                     .filter(item => Boolean(item.symbol))
-                    .sort((a, b) => a.display_name.localeCompare(b.display_name));
+                    .sort((a, b) => {
+                        const aIndex = volatilityOrder.findIndex(pattern => pattern.test(a.display_name));
+                        const bIndex = volatilityOrder.findIndex(pattern => pattern.test(b.display_name));
+                        if (aIndex !== -1 || bIndex !== -1) {
+                            if (aIndex === -1) return 1;
+                            if (bIndex === -1) return -1;
+                            if (aIndex !== bIndex) return aIndex - bIndex;
+                        }
+                        return a.display_name.localeCompare(b.display_name);
+                    });
                 setSymbols(volatility);
                 if (volatility.length) {
                     setMarket(current => volatility.some(item => item.symbol === current) ? current : (volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol));
