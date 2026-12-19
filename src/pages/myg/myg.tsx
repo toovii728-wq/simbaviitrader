@@ -255,7 +255,6 @@ const Myg = observer(() => {
         pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
         setPnl(pnlRef.current);
         results.forEach((contract, index) => {
-            const type = proposalRequests[index].contractType;
             addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
         });
         addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
@@ -312,7 +311,7 @@ const Myg = observer(() => {
             <header className='myg__header'>
                 <div>
                     <h2>MYG</h2>
-                    <p>Deriv Highest / Lowest Tick · 5 ticks per contract</p>
+                    <p>Deriv Tick Predictions and Higher / Lower Barrier Trading</p>
                 </div>
                 <span className={connected ? 'myg__connection myg__connection--online' : 'myg__connection'}>
                     <i /> {connected ? 'Deriv connected' : 'Connect Deriv account'}
