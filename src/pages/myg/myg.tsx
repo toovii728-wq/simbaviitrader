@@ -11,6 +11,32 @@ let nextRequestId = 810000;
 
 const DURATION_TICKS = 5;
 
+type HighPayoutConfig = { offset: number; sideDir: '+' | '-'; duration: number; payoutMult: number };
+type HighPayoutLeg = { market: string; side: 'HIGHER' | 'LOWER'; entryPrice: number; barrier: string; duration: number; duration_unit: 't'; stake: number; payoutMult: number };
+
+// Build the two independently configured relative-barrier contracts.
+// payoutMult is converted to a requested payout amount in the Deriv proposal.
+const buildHighPayoutJamaaPair = (
+    entryPrice: number,
+    market = 'R_100',
+    stake = 2,
+    highCfg: HighPayoutConfig = { offset: 1.5, sideDir: '+', duration: 5, payoutMult: 2.8 },
+    lowCfg: HighPayoutConfig = { offset: 1.5, sideDir: '-', duration: 5, payoutMult: 2.8 }
+): HighPayoutLeg[] => {
+    const base = Number(entryPrice);
+    const decimals = Math.min(6, (String(entryPrice).split('.')[1] || '').length || 2);
+    const safeStake = Math.max(0.35, Number(stake) || 2);
+    const fmtBarrier = (cfg: HighPayoutConfig) => {
+        const off = Math.abs(Number(cfg.offset) || 0).toFixed(decimals);
+        const sign = cfg.sideDir === '-' ? '-' : '+';
+        return `${sign}${off}`;
+    };
+    return [
+        { market, side: 'HIGHER', entryPrice: base, barrier: fmtBarrier(highCfg), duration: highCfg.duration, duration_unit: 't', stake: safeStake, payoutMult: highCfg.payoutMult },
+        { market, side: 'LOWER', entryPrice: base, barrier: fmtBarrier(lowCfg), duration: lowCfg.duration, duration_unit: 't', stake: safeStake, payoutMult: lowCfg.payoutMult },
+    ];
+};
+
 const sendRequest = (payload: Record<string, unknown>, timeoutMs = 15000): Promise<any> =>
     new Promise((resolve, reject) => {
         const api = api_base.api;
@@ -73,10 +99,16 @@ const Myg = observer(() => {
     const [symbolsError, setSymbolsError] = useState('');
     const [market, setMarket] = useState('R_100');
     const [stake, setStake] = useState('1');
-    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower'>('ticks');
+    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout'>('ticks');
     const [barrierOffset, setBarrierOffset] = useState('1');
     const [higherDuration, setHigherDuration] = useState('5');
     const [lowerDuration, setLowerDuration] = useState('2');
+    const [highPayoutOffset, setHighPayoutOffset] = useState('1.5');
+    const [lowPayoutOffset, setLowPayoutOffset] = useState('1.5');
+    const [highPayoutDuration, setHighPayoutDuration] = useState('5');
+    const [lowPayoutDuration, setLowPayoutDuration] = useState('5');
+    const [highPayoutMult, setHighPayoutMult] = useState('2.8');
+    const [lowPayoutMult, setLowPayoutMult] = useState('2.8');
     const [highPred, setHighPred] = useState('1');
     const [lowPred, setLowPred] = useState('1');
     const [highPredType, setHighPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKHIGH');
@@ -191,13 +223,43 @@ const Myg = observer(() => {
             if (!Number.isInteger(higherTicks) || higherTicks < 1) throw new Error('Higher duration must be at least 1 tick.');
             if (!Number.isInteger(lowerTicks) || lowerTicks < 1) throw new Error('Lower duration must be at least 1 tick.');
         }
+        const highOffset = Number(highPayoutOffset);
+        const lowOffset = Number(lowPayoutOffset);
+        const highDuration = Number(highPayoutDuration);
+        const lowDuration = Number(lowPayoutDuration);
+        const highMult = Number(highPayoutMult);
+        const lowMult = Number(lowPayoutMult);
+        if (tradeMode === 'high-payout') {
+            if (!Number.isFinite(highOffset) || highOffset <= 0 || !Number.isFinite(lowOffset) || lowOffset <= 0) throw new Error('Both high-payout barrier offsets must be greater than zero.');
+            if (!Number.isInteger(highDuration) || highDuration < 1 || !Number.isInteger(lowDuration) || lowDuration < 1) throw new Error('Both high-payout durations must be whole ticks (minimum 1).');
+            if (!Number.isFinite(highMult) || highMult <= 1 || !Number.isFinite(lowMult) || lowMult <= 1) throw new Error('Both payout multipliers must be greater than 1.');
+        }
         if (!market) throw new Error('Select a Volatility index first.');
         if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
 
         const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
-        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string }>;
-        if (tradeMode === 'higher-lower') {
+        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string; payoutAmount?: number }>;
+        if (tradeMode === 'high-payout') {
+            const tickResponse = await sendRequest({ ticks: market });
+            const entryPrice = Number(tickResponse?.tick?.quote);
+            if (!Number.isFinite(entryPrice)) throw new Error('Deriv did not return a live entry quote for the selected market.');
+            const legs = buildHighPayoutJamaaPair(
+                entryPrice,
+                market,
+                amount,
+                { offset: highOffset, sideDir: '+', duration: highDuration, payoutMult: highMult },
+                { offset: lowOffset, sideDir: '-', duration: lowDuration, payoutMult: lowMult }
+            );
+            proposalRequests = legs.map(leg => ({
+                contractType: leg.side,
+                label: leg.side,
+                duration: leg.duration,
+                barrier: leg.barrier,
+                payoutAmount: Number((leg.stake * leg.payoutMult).toFixed(2)),
+            }));
+            addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks, payout target ×${highMult} · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks, payout target ×${lowMult}`);
+        } else if (tradeMode === 'higher-lower') {
             // Deriv expects a signed relative barrier for these short-duration contracts.
             // HIGHER wins above its target, so place its target below entry (-offset).
             // LOWER wins below its target, so place its target above entry (+offset).
@@ -220,8 +282,8 @@ const Myg = observer(() => {
         const proposals = await Promise.all(proposalRequests.map(request =>
             sendRequest({
                 proposal: 1,
-                amount,
-                basis: 'stake',
+                amount: request.payoutAmount ?? amount,
+                basis: request.payoutAmount !== undefined ? 'payout' : 'stake',
                 contract_type: request.contractType,
                 currency: client.currency,
                 duration: request.duration,
@@ -238,9 +300,18 @@ const Myg = observer(() => {
         });
 
         // Wait for both quotes before sending either buy request, so the pair is entered as closely together as possible.
-        const purchases = await Promise.all(proposalIds.map(proposalId =>
-            sendRequest({ buy: proposalId, price: amount })
-        ));
+        const purchases = await Promise.all(proposals.map((response, index) => {
+            const request = proposalRequests[index];
+            const proposalId = response?.proposal?.id;
+            const askPrice = Number(response?.proposal?.ask_price);
+            if (!proposalId || !Number.isFinite(askPrice) || askPrice <= 0) {
+                throw new Error(`Deriv returned an invalid ${request.contractType} proposal price.`);
+            }
+            if (request.payoutAmount !== undefined && askPrice > amount + 0.000001) {
+                throw new Error(`${request.contractType} payout ×${request.payoutAmount / amount} needs ${askPrice.toFixed(2)} stake, above your ${amount.toFixed(2)} limit. Lower the payout multiplier or increase stake.`);
+            }
+            return sendRequest({ buy: proposalId, price: amount });
+        }));
         const contractIds = purchases.map((response, index) => {
             const contractId = response?.buy?.contract_id;
             if (!contractId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} contract ID.`);
@@ -339,6 +410,7 @@ const Myg = observer(() => {
                     <select value={tradeMode} onChange={event => setTradeMode(event.target.value as 'ticks' | 'higher-lower')} disabled={running}>
                         <option value='ticks'>High Tick / Low Tick</option>
                         <option value='higher-lower'>Higher / Lower (barrier)</option>
+                        <option value='high-payout'>High Payout Pair</option>
                     </select>
                 </label>
                 {tradeMode === 'higher-lower' && <>
@@ -350,6 +422,26 @@ const Myg = observer(() => {
                     </label>
                     <label>Lower duration (ticks)
                         <input type='number' min='1' step='1' value={lowerDuration} onChange={event => setLowerDuration(event.target.value)} disabled={running} />
+                    </label>
+                </>}
+                {tradeMode === 'high-payout' && <>
+                    <label>HIGHER barrier offset
+                        <input type='number' min='0.0001' step='0.0001' value={highPayoutOffset} onChange={event => setHighPayoutOffset(event.target.value)} disabled={running} />
+                    </label>
+                    <label>HIGHER duration (ticks)
+                        <input type='number' min='1' step='1' value={highPayoutDuration} onChange={event => setHighPayoutDuration(event.target.value)} disabled={running} />
+                    </label>
+                    <label>HIGHER payout multiplier
+                        <input type='number' min='1.01' step='0.1' value={highPayoutMult} onChange={event => setHighPayoutMult(event.target.value)} disabled={running} />
+                    </label>
+                    <label>LOWER barrier offset
+                        <input type='number' min='0.0001' step='0.0001' value={lowPayoutOffset} onChange={event => setLowPayoutOffset(event.target.value)} disabled={running} />
+                    </label>
+                    <label>LOWER duration (ticks)
+                        <input type='number' min='1' step='1' value={lowPayoutDuration} onChange={event => setLowPayoutDuration(event.target.value)} disabled={running} />
+                    </label>
+                    <label>LOWER payout multiplier
+                        <input type='number' min='1.01' step='0.1' value={lowPayoutMult} onChange={event => setLowPayoutMult(event.target.value)} disabled={running} />
                     </label>
                 </>}
                 {tradeMode === 'ticks' && <>
@@ -397,7 +489,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Tick / Low Tick mode keeps independent contract selectors. Higher / Lower mode reads the latest live spot, then places HIGHER below spot by the chosen offset and LOWER above spot by that offset; each duration is configurable in ticks. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Payout Pair requests a target payout equal to stake × multiplier, with HIGHER using a positive relative barrier and LOWER using a negative relative barrier. Deriv calculates the required stake; MYG refuses to buy if that cost exceeds your entered stake limit. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
