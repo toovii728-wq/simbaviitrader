@@ -63,6 +63,14 @@
         input:disabled, select:disabled { opacity: .65; }
     }
 
+    &__refresh {
+        margin-top: .2rem; padding: .6rem .9rem; border: 1px solid var(--border-normal);
+        border-radius: .5rem; color: var(--text-general); background: var(--general-section-1);
+        cursor: pointer; font-size: 1.2rem;
+        &:disabled { opacity: .5; cursor: not-allowed; }
+    }
+    &__symbol-error { color: var(--status-danger); font-size: 1.1rem; font-weight: 400; line-height: 1.4; }
+
     &__actions { justify-content: flex-start; margin: 2rem 0; }
     &__actions button {
         min-height: 4rem; padding: .8rem 2rem; border: 0; border-radius: .5rem;
