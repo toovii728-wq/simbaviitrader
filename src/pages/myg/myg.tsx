@@ -198,20 +198,18 @@ const Myg = observer(() => {
         setPairs(pairNumber);
         let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string }>;
         if (tradeMode === 'higher-lower') {
-            // Read the latest spot from the already-authenticated App Builder WebSocket.
-            const spotResponse = await sendRequest({ ticks: market });
-            const quote = Number(spotResponse?.tick?.quote);
-            const pipSize = Number(spotResponse?.tick?.pip_size);
-            if (!Number.isFinite(quote) || !Number.isInteger(pipSize) || pipSize < 0 || pipSize > 10) {
-                throw new Error('Deriv did not return a valid live market price for the selected index.');
-            }
-            const higherBarrier = (quote - offset).toFixed(pipSize);
-            const lowerBarrier = (quote + offset).toFixed(pipSize);
+            // Deriv expects a signed relative barrier for these short-duration contracts.
+            // HIGHER wins above its target, so place its target below entry (-offset).
+            // LOWER wins below its target, so place its target above entry (+offset).
+            const decimals = Math.min(6, Math.max(0, (barrierOffset.split('.')[1] || '').length || 2));
+            const safeOffset = Math.abs(offset).toFixed(decimals);
+            const higherBarrier = `-${safeOffset}`;
+            const lowerBarrier = `+${safeOffset}`;
             proposalRequests = [
                 { contractType: 'HIGHER', label: 'HIGHER', duration: higherTicks, barrier: higherBarrier },
                 { contractType: 'LOWER', label: 'LOWER', duration: lowerTicks, barrier: lowerBarrier },
             ];
-            addLog(`PAIR #${pairNumber} · ${market} · spot ${quote.toFixed(pipSize)} · HIGHER barrier ${higherBarrier} (${higherTicks} ticks) · LOWER barrier ${lowerBarrier} (${lowerTicks} ticks)`);
+            addLog(`PAIR #${pairNumber} · ${market} · relative HIGHER barrier ${higherBarrier} (${higherTicks} ticks) · relative LOWER barrier ${lowerBarrier} (${lowerTicks} ticks)`);
         } else {
             proposalRequests = [
                 { contractType: highPredType, label: `${highPredType} tick ${highTick}`, duration: DURATION_TICKS, selectedTick: highTick },
