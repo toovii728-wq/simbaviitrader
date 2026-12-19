@@ -93,61 +93,76 @@ const Myg = observer(() => {
     const loadSymbols = useCallback(async () => {
         setSymbolsLoading(true);
         setSymbolsError('');
-            try {
-                const response = await sendRequest({ active_symbols: 'full' });
-                const allSymbols = (response?.active_symbols || response?.data?.active_symbols || []) as any[];
-                // Use the live Deriv active_symbols response as the source of truth.
-                // Do not hard-code symbol codes for indices that may not be enabled for this account.
-                const volatilityOrder = [
-                    /volatility\s*15(?!\d)/i,
-                    /volatility\s*10(?!\d)/i,
-                    /volatility\s*25(?!\d)/i,
-                    /volatility\s*30(?!\d)/i,
-                    /volatility\s*50(?!\d)/i,
-                    /volatility\s*70(?!\d)/i,
-                    /volatility\s*75(?!\d)/i,
-                    /volatility\s*90(?!\d)/i,
-                    /volatility\s*100(?!\d)/i,
-                    // Include every 1-second Volatility variant returned by Deriv.
-                    /volatility\s*\d+\s*\(\s*1s\s*\)/i,
-                ];
-                const volatility = allSymbols
-                    .filter(item => {
-                        const name = `${item.display_name || ''} ${item.market_display_name || ''} ${item.submarket_display_name || ''}`;
-                        const knownVolatilitySymbol = /^(R_(10|25|50|75|100)|1HZ(10|15|25|30|50|75|100|150|250)V)$/.test(item.symbol || '');
-                        return /volatility/i.test(name) || knownVolatilitySymbol;
-                    })
-                    .map(item => ({
-                        symbol: item.symbol,
-                        display_name: item.display_name || item.symbol,
-                    }))
-                    .filter(item => Boolean(item.symbol))
-                    .sort((a, b) => {
-                        const aIndex = volatilityOrder.findIndex(pattern => pattern.test(a.display_name));
-                        const bIndex = volatilityOrder.findIndex(pattern => pattern.test(b.display_name));
-                        if (aIndex !== -1 || bIndex !== -1) {
-                            if (aIndex === -1) return 1;
-                            if (bIndex === -1) return -1;
-                            if (aIndex !== bIndex) return aIndex - bIndex;
-                        }
-                        return a.display_name.localeCompare(b.display_name);
-                    });
-                setSymbols(volatility);
-                if (volatility.length) {
-                    setMarket(current => volatility.some(item => item.symbol === current) ? current : (volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol));
-                }
-                if (!volatility.length) {
-                    setSymbolsError('Deriv haijarudisha Volatility indices. Hakikisha Deriv connection iko online kisha bonyeza Refresh.');
-                    addLog('Deriv returned no Volatility indices for this account/session.');
-                }
-            } catch (error) {
-                const message = error instanceof Error ? error.message : 'Could not load Volatility indices.';
-                setSymbolsError(message);
-                addLog(message);
-            } finally {
-                setSymbolsLoading(false);
+        try {
+            // Reuse App Builder's existing Deriv API connection and its native
+            // active-symbols request handler. Do not open a second WebSocket.
+            const api = api_base.api;
+            if (!api || api.connection?.readyState !== 1 || connectionStatus !== CONNECTION_STATUS.OPENED) {
+                throw new Error('Deriv WebSocket is offline. Reconnect your Deriv account, then refresh indices.');
             }
-    }, [addLog]);
+
+            const activeSymbols = await api_base.getActiveSymbols();
+            const allSymbols = Array.isArray(activeSymbols) ? activeSymbols : [];
+            const volatilityOrder = [
+                /volatility\\s*15(?!\\d)/i,
+                /volatility\\s*10(?!\\d)/i,
+                /volatility\\s*25(?!\\d)/i,
+                /volatility\\s*30(?!\\d)/i,
+                /volatility\\s*50(?!\\d)/i,
+                /volatility\\s*70(?!\\d)/i,
+                /volatility\\s*75(?!\\d)/i,
+                /volatility\\s*90(?!\\d)/i,
+                /volatility\\s*100(?!\\d)/i,
+                /volatility\\s*\\d+\\s*\\(\\s*1s\\s*\\)/i,
+            ];
+            const volatility = allSymbols
+                .filter(item => {
+                    const name = [
+                        item.display_name,
+                        item.symbol_display_name,
+                        item.underlying_symbol_display_name,
+                        item.market_display_name,
+                        item.submarket_display_name,
+                        item.subgroup_display_name,
+                    ].filter(Boolean).join(' ');
+                    const symbolCode = item.underlying_symbol || item.symbol || '';
+                    const knownVolatilitySymbol = /^(R_(10|15|25|30|50|70|75|90|100)|1HZ(10|15|25|30|50|75|100|150|250)V)$/.test(symbolCode);
+                    return /volatility/i.test(name) || knownVolatilitySymbol;
+                })
+                .map(item => ({
+                    symbol: item.underlying_symbol || item.symbol,
+                    display_name: item.display_name || item.symbol_display_name || item.underlying_symbol_display_name || item.symbol,
+                }))
+                .filter(item => Boolean(item.symbol))
+                .sort((a, b) => {
+                    const aIndex = volatilityOrder.findIndex(pattern => pattern.test(a.display_name));
+                    const bIndex = volatilityOrder.findIndex(pattern => pattern.test(b.display_name));
+                    if (aIndex !== -1 || bIndex !== -1) {
+                        if (aIndex === -1) return 1;
+                        if (bIndex === -1) return -1;
+                        if (aIndex !== bIndex) return aIndex - bIndex;
+                    }
+                    return a.display_name.localeCompare(b.display_name);
+                });
+
+            setSymbols(volatility);
+            if (volatility.length) {
+                setMarket(current => volatility.some(item => item.symbol === current)
+                    ? current
+                    : (volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol));
+                addLog(`Loaded ${volatility.length} Volatility indices from Deriv.`);
+            } else {
+                setSymbolsError('Deriv connection is online, but its active-symbols response contained no matching Volatility indices. Check the returned markets and refresh.');
+                addLog(`Deriv active-symbols request succeeded but returned no matching Volatility indices (${allSymbols.length} symbols received).`);
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Could not load Volatility indices.';
+            setSymbolsError(message);
+            addLog(message);
+        } finally {
+            setSymbolsLoading(false);
+        }
+    }, [addLog, connectionStatus]);
 
     useEffect(() => {
         if (connectionStatus === CONNECTION_STATUS.OPENED && api_base.api) void loadSymbols();
