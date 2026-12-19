@@ -106,8 +106,8 @@ const Myg = observer(() => {
                     .filter(item => Boolean(item.symbol))
                     .sort((a, b) => a.display_name.localeCompare(b.display_name));
                 setSymbols(volatility);
-                if (volatility.length && !volatility.some(item => item.symbol === market)) {
-                    setMarket(volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol);
+                if (volatility.length) {
+                    setMarket(current => volatility.some(item => item.symbol === current) ? current : (volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol));
                 }
                 if (!volatility.length) {
                     setSymbolsError('Deriv haijarudisha Volatility indices. Hakikisha Deriv connection iko online kisha bonyeza Refresh.');
@@ -120,7 +120,7 @@ const Myg = observer(() => {
             } finally {
                 setSymbolsLoading(false);
             }
-    }, [addLog, market]);
+    }, [addLog]);
 
     useEffect(() => {
         if (connectionStatus === CONNECTION_STATUS.OPENED && api_base.api) void loadSymbols();
