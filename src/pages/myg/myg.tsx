@@ -78,6 +78,7 @@ const Myg = observer(() => {
     const [stopLoss, setStopLoss] = useState('20');
     const [running, setRunning] = useState(false);
     const [pairs, setPairs] = useState(0);
+    const pairsRef = useRef(0);
     const [pnl, setPnl] = useState(0);
     const [logs, setLogs] = useState<string[]>([]);
     const runningRef = useRef(false);
@@ -145,7 +146,7 @@ const Myg = observer(() => {
         if (!market) throw new Error('Select a Volatility index first.');
         if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
 
-        const pairNumber = pairs + 1;
+        const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
         addLog(`PAIR #${pairNumber} · ${market} · requesting HIGH and LOW proposals`);
 
@@ -201,6 +202,7 @@ const Myg = observer(() => {
 
     const resetStats = () => {
         if (runningRef.current) return;
+        pairsRef.current = 0;
         setPairs(0);
         pnlRef.current = 0;
         setPnl(0);
