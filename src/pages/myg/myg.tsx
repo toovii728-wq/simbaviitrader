@@ -73,6 +73,10 @@ const Myg = observer(() => {
     const [symbolsError, setSymbolsError] = useState('');
     const [market, setMarket] = useState('R_100');
     const [stake, setStake] = useState('1');
+    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower'>('ticks');
+    const [barrierOffset, setBarrierOffset] = useState('1');
+    const [higherDuration, setHigherDuration] = useState('5');
+    const [lowerDuration, setLowerDuration] = useState('2');
     const [highPred, setHighPred] = useState('1');
     const [lowPred, setLowPred] = useState('1');
     const [highPredType, setHighPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKHIGH');
@@ -175,29 +179,57 @@ const Myg = observer(() => {
         const highTick = Number(highPred);
         const lowTick = Number(lowPred);
         if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid stake amount.');
-        if (!Number.isInteger(highTick) || highTick < 1 || highTick > DURATION_TICKS) throw new Error('High Tick prediction must be between 1 and 5.');
-        if (!Number.isInteger(lowTick) || lowTick < 1 || lowTick > DURATION_TICKS) throw new Error('Low Tick prediction must be between 1 and 5.');
+        if (tradeMode === 'ticks') {
+            if (!Number.isInteger(highTick) || highTick < 1 || highTick > DURATION_TICKS) throw new Error('High Tick prediction must be between 1 and 5.');
+            if (!Number.isInteger(lowTick) || lowTick < 1 || lowTick > DURATION_TICKS) throw new Error('Low Tick prediction must be between 1 and 5.');
+        }
+        const offset = Number(barrierOffset);
+        const higherTicks = Number(higherDuration);
+        const lowerTicks = Number(lowerDuration);
+        if (tradeMode === 'higher-lower') {
+            if (!Number.isFinite(offset) || offset <= 0) throw new Error('Barrier offset must be greater than zero.');
+            if (!Number.isInteger(higherTicks) || higherTicks < 1) throw new Error('Higher duration must be at least 1 tick.');
+            if (!Number.isInteger(lowerTicks) || lowerTicks < 1) throw new Error('Lower duration must be at least 1 tick.');
+        }
         if (!market) throw new Error('Select a Volatility index first.');
         if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
 
         const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
-        addLog(`PAIR #${pairNumber} · ${market} · requesting ${highPredType} (tick ${highTick}) and ${lowPredType} (tick ${lowTick})`);
-
-        const proposalRequests = [
-            { contractType: highPredType, selectedTick: highTick },
-            { contractType: lowPredType, selectedTick: lowTick },
-        ];
-        const proposals = await Promise.all(proposalRequests.map(({ contractType, selectedTick }) =>
+        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string }>;
+        if (tradeMode === 'higher-lower') {
+            // Read the latest spot from the already-authenticated App Builder WebSocket.
+            const spotResponse = await sendRequest({ ticks: market });
+            const quote = Number(spotResponse?.tick?.quote);
+            const pipSize = Number(spotResponse?.tick?.pip_size);
+            if (!Number.isFinite(quote) || !Number.isInteger(pipSize) || pipSize < 0 || pipSize > 10) {
+                throw new Error('Deriv did not return a valid live market price for the selected index.');
+            }
+            const higherBarrier = (quote - offset).toFixed(pipSize);
+            const lowerBarrier = (quote + offset).toFixed(pipSize);
+            proposalRequests = [
+                { contractType: 'HIGHER', label: 'HIGHER', duration: higherTicks, barrier: higherBarrier },
+                { contractType: 'LOWER', label: 'LOWER', duration: lowerTicks, barrier: lowerBarrier },
+            ];
+            addLog(`PAIR #${pairNumber} · ${market} · spot ${quote.toFixed(pipSize)} · HIGHER barrier ${higherBarrier} (${higherTicks} ticks) · LOWER barrier ${lowerBarrier} (${lowerTicks} ticks)`);
+        } else {
+            proposalRequests = [
+                { contractType: highPredType, label: `${highPredType} tick ${highTick}`, duration: DURATION_TICKS, selectedTick: highTick },
+                { contractType: lowPredType, label: `${lowPredType} tick ${lowTick}`, duration: DURATION_TICKS, selectedTick: lowTick },
+            ];
+            addLog(`PAIR #${pairNumber} · ${market} · requesting ${highPredType} (tick ${highTick}) and ${lowPredType} (tick ${lowTick})`);
+        }
+        const proposals = await Promise.all(proposalRequests.map(request =>
             sendRequest({
                 proposal: 1,
                 amount,
                 basis: 'stake',
-                contract_type: contractType,
+                contract_type: request.contractType,
                 currency: client.currency,
-                duration: DURATION_TICKS,
+                duration: request.duration,
                 duration_unit: 't',
-                selected_tick: selectedTick,
+                ...(request.selectedTick !== undefined ? { selected_tick: request.selectedTick } : {}),
+                ...(request.barrier !== undefined ? { barrier: request.barrier } : {}),
                 underlying_symbol: market,
             })
         ));
@@ -214,7 +246,7 @@ const Myg = observer(() => {
         const contractIds = purchases.map((response, index) => {
             const contractId = response?.buy?.contract_id;
             if (!contractId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} contract ID.`);
-            addLog(`BOUGHT ${proposalRequests[index].contractType} · ${market} · predicted tick ${proposalRequests[index].selectedTick} · contract #${contractId}`);
+            addLog(`BOUGHT ${proposalRequests[index].label} · ${market}${proposalRequests[index].barrier ? ` · barrier ${proposalRequests[index].barrier}` : ''} · contract #${contractId}`);
             return Number(contractId);
         });
 
@@ -224,7 +256,7 @@ const Myg = observer(() => {
         setPnl(pnlRef.current);
         results.forEach((contract, index) => {
             const type = proposalRequests[index].contractType;
-            addLog(`${type} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
+            addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
         });
         addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
         return pnlRef.current;
@@ -290,7 +322,7 @@ const Myg = observer(() => {
             <div className='myg__stats'>
                 <div><span>Pairs</span><strong>{pairs}</strong></div>
                 <div><span>Session P/L</span><strong className={pnl >= 0 ? 'myg__positive' : 'myg__negative'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} {client.currency || ''}</strong></div>
-                <div><span>Contract duration</span><strong>5 ticks</strong></div>
+                <div><span>Trading mode</span><strong>{tradeMode === 'ticks' ? 'High / Low Tick' : 'Higher / Lower'}</strong></div>
             </div>
 
             <div className='myg__settings'>
@@ -306,6 +338,24 @@ const Myg = observer(() => {
                 <label>Stake per contract
                     <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
                 </label>
+                <label>Trading mode
+                    <select value={tradeMode} onChange={event => setTradeMode(event.target.value as 'ticks' | 'higher-lower')} disabled={running}>
+                        <option value='ticks'>High Tick / Low Tick</option>
+                        <option value='higher-lower'>Higher / Lower (barrier)</option>
+                    </select>
+                </label>
+                {tradeMode === 'higher-lower' && <>
+                    <label>Barrier offset (price units)
+                        <input type='number' min='0.0001' step='0.0001' value={barrierOffset} onChange={event => setBarrierOffset(event.target.value)} disabled={running} />
+                    </label>
+                    <label>Higher duration (ticks)
+                        <input type='number' min='1' step='1' value={higherDuration} onChange={event => setHigherDuration(event.target.value)} disabled={running} />
+                    </label>
+                    <label>Lower duration (ticks)
+                        <input type='number' min='1' step='1' value={lowerDuration} onChange={event => setLowerDuration(event.target.value)} disabled={running} />
+                    </label>
+                </>}
+                {tradeMode === 'ticks' && <>
                 <label>High Prediction contract
                     <select value={highPredType} onChange={event => setHighPredType(event.target.value as 'TICKHIGH' | 'TICKLOW')} disabled={running}>
                         <option value='TICKHIGH'>High Tick</option>
@@ -328,6 +378,7 @@ const Myg = observer(() => {
                         {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
                 </label>
+                </>}
                 <label>Run mode
                     <select value={mode} onChange={event => setMode(event.target.value as 'once' | 'loop')} disabled={running}>
                         <option value='once'>One pair</option>
@@ -349,7 +400,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts for each pair using the contract types selected above. You can choose High Tick or Low Tick independently for either prediction row. Stop prevents the next pair; it does not automatically cancel contracts already bought. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Tick / Low Tick mode keeps independent contract selectors. Higher / Lower mode reads the latest live spot, then places HIGHER below spot by the chosen offset and LOWER above spot by that offset; each duration is configurable in ticks. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
