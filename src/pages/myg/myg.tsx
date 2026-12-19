@@ -75,6 +75,8 @@ const Myg = observer(() => {
     const [stake, setStake] = useState('1');
     const [highPred, setHighPred] = useState('1');
     const [lowPred, setLowPred] = useState('1');
+    const [highPredType, setHighPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKHIGH');
+    const [lowPredType, setLowPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKLOW');
     const [mode, setMode] = useState<'once' | 'loop'>('once');
     const [takeProfit, setTakeProfit] = useState('10');
     const [stopLoss, setStopLoss] = useState('20');
@@ -180,11 +182,11 @@ const Myg = observer(() => {
 
         const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
-        addLog(`PAIR #${pairNumber} · ${market} · requesting HIGH and LOW proposals`);
+        addLog(`PAIR #${pairNumber} · ${market} · requesting ${highPredType} (tick ${highTick}) and ${lowPredType} (tick ${lowTick})`);
 
         const proposalRequests = [
-            { contractType: 'TICKHIGH' as const, selectedTick: highTick },
-            { contractType: 'TICKLOW' as const, selectedTick: lowTick },
+            { contractType: highPredType, selectedTick: highTick },
+            { contractType: lowPredType, selectedTick: lowTick },
         ];
         const proposals = await Promise.all(proposalRequests.map(({ contractType, selectedTick }) =>
             sendRequest({
@@ -304,12 +306,24 @@ const Myg = observer(() => {
                 <label>Stake per contract
                     <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
                 </label>
-                <label>High Tick prediction (1–5)
+                <label>High Prediction contract
+                    <select value={highPredType} onChange={event => setHighPredType(event.target.value as 'TICKHIGH' | 'TICKLOW')} disabled={running}>
+                        <option value='TICKHIGH'>High Tick</option>
+                        <option value='TICKLOW'>Low Tick</option>
+                    </select>
+                </label>
+                <label>High prediction tick (1–5)
                     <select value={highPred} onChange={event => setHighPred(event.target.value)} disabled={running}>
                         {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
                 </label>
-                <label>Low Tick prediction (1–5)
+                <label>Low Prediction contract
+                    <select value={lowPredType} onChange={event => setLowPredType(event.target.value as 'TICKHIGH' | 'TICKLOW')} disabled={running}>
+                        <option value='TICKLOW'>Low Tick</option>
+                        <option value='TICKHIGH'>High Tick</option>
+                    </select>
+                </label>
+                <label>Low prediction tick (1–5)
                     <select value={lowPred} onChange={event => setLowPred(event.target.value)} disabled={running}>
                         {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
@@ -335,7 +349,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts for each pair (TICKHIGH and TICKLOW). Stop prevents the next pair; it does not automatically cancel contracts already bought. Test on a demo account first.
+                MYG places two real Deriv contracts for each pair using the contract types selected above. You can choose High Tick or Low Tick independently for either prediction row. Stop prevents the next pair; it does not automatically cancel contracts already bought. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
