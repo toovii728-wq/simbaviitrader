@@ -69,6 +69,8 @@ const Myg = observer(() => {
     const { client } = useStore();
     const { connectionStatus, isAuthorized } = useApiBase();
     const [symbols, setSymbols] = useState<VolatilitySymbol[]>([]);
+    const [symbolsLoading, setSymbolsLoading] = useState(false);
+    const [symbolsError, setSymbolsError] = useState('');
     const [market, setMarket] = useState('R_100');
     const [stake, setStake] = useState('1');
     const [highPred, setHighPred] = useState('1');
@@ -88,15 +90,18 @@ const Myg = observer(() => {
         setLogs(previous => [...previous.slice(-99), `[${new Date().toLocaleTimeString()}] ${message}`]);
     }, []);
 
-    useEffect(() => {
-        let cancelled = false;
-        const loadSymbols = async () => {
+    const loadSymbols = useCallback(async () => {
+        setSymbolsLoading(true);
+        setSymbolsError('');
             try {
-                const response = await sendRequest({ active_symbols: 'brief', product_type: 'basic' });
-                if (cancelled) return;
-                const allSymbols = (response.active_symbols || []) as any[];
+                const response = await sendRequest({ active_symbols: 'full' });
+                const allSymbols = (response?.active_symbols || response?.data?.active_symbols || []) as any[];
                 const volatility = allSymbols
-                    .filter(item => /volatility/i.test(item.display_name || item.market_display_name || ''))
+                    .filter(item => {
+                        const name = `${item.display_name || ''} ${item.market_display_name || ''} ${item.submarket_display_name || ''}`;
+                        const knownVolatilitySymbol = /^(R_(10|25|50|75|100)|1HZ(10|25|50|75|100|150|250)V)$/.test(item.symbol || '');
+                        return /volatility/i.test(name) || knownVolatilitySymbol;
+                    })
                     .map(item => ({ symbol: item.symbol, display_name: item.display_name || item.symbol }))
                     .filter(item => Boolean(item.symbol))
                     .sort((a, b) => a.display_name.localeCompare(b.display_name));
@@ -104,16 +109,22 @@ const Myg = observer(() => {
                 if (volatility.length && !volatility.some(item => item.symbol === market)) {
                     setMarket(volatility.find(item => item.symbol === 'R_100')?.symbol || volatility[0].symbol);
                 }
-                if (!volatility.length) addLog('Deriv returned no Volatility indices for this account/session.');
+                if (!volatility.length) {
+                    setSymbolsError('Deriv haijarudisha Volatility indices. Hakikisha Deriv connection iko online kisha bonyeza Refresh.');
+                    addLog('Deriv returned no Volatility indices for this account/session.');
+                }
             } catch (error) {
-                if (!cancelled) addLog(error instanceof Error ? error.message : 'Could not load Volatility indices.');
+                const message = error instanceof Error ? error.message : 'Could not load Volatility indices.';
+                setSymbolsError(message);
+                addLog(message);
+            } finally {
+                setSymbolsLoading(false);
             }
-        };
-        if (connectionStatus === CONNECTION_STATUS.OPENED && api_base.api) loadSymbols();
-        return () => {
-            cancelled = true;
-        };
-    }, [connectionStatus, addLog]);
+    }, [addLog, market]);
+
+    useEffect(() => {
+        if (connectionStatus === CONNECTION_STATUS.OPENED && api_base.api) void loadSymbols();
+    }, [connectionStatus, loadSymbols]);
 
     const runPair = async () => {
         const amount = Number(stake);
@@ -240,9 +251,13 @@ const Myg = observer(() => {
 
             <div className='myg__settings'>
                 <label>Volatility index
-                    <select value={market} onChange={event => setMarket(event.target.value)} disabled={running || !symbols.length}>
-                        {symbols.map(item => <option key={item.symbol} value={item.symbol}>{item.display_name}</option>)}
+                    <select value={market} onChange={event => setMarket(event.target.value)} disabled={running || symbolsLoading || !symbols.length}>
+                        {symbols.length ? symbols.map(item => <option key={item.symbol} value={item.symbol}>{item.display_name}</option>) : <option value=''>No Volatility indices loaded</option>}
                     </select>
+                    <button type='button' className='myg__refresh' onClick={() => void loadSymbols()} disabled={symbolsLoading || connectionStatus !== CONNECTION_STATUS.OPENED}>
+                        {symbolsLoading ? 'Loading indices…' : 'Refresh indices'}
+                    </button>
+                    {symbolsError && <small className='myg__symbol-error'>{symbolsError}</small>}
                 </label>
                 <label>Stake per contract
                     <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
