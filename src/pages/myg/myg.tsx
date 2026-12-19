@@ -115,27 +115,6 @@ const Myg = observer(() => {
         };
     }, [connectionStatus, addLog]);
 
-    const executeLeg = async (contractType: 'TICKHIGH' | 'TICKLOW', selectedTick: number, amount: number) => {
-        const proposal = await sendRequest({
-            proposal: 1,
-            amount,
-            basis: 'stake',
-            contract_type: contractType,
-            currency: client.currency,
-            duration: DURATION_TICKS,
-            duration_unit: 't',
-            selected_tick: selectedTick,
-            underlying_symbol: market,
-        });
-        const proposalId = proposal?.proposal?.id;
-        if (!proposalId) throw new Error(`Deriv did not return a ${contractType} price proposal.`);
-        const purchase = await sendRequest({ buy: proposalId, price: amount });
-        const contractId = purchase?.buy?.contract_id;
-        if (!contractId) throw new Error(`Deriv did not return a ${contractType} contract ID.`);
-        addLog(`BOUGHT ${contractType} · ${market} · predicted tick ${selectedTick} · contract #${contractId}`);
-        return waitForContract(Number(contractId));
-    };
-
     const runPair = async () => {
         const amount = Number(stake);
         const highTick = Number(highPred);
@@ -150,16 +129,46 @@ const Myg = observer(() => {
         setPairs(pairNumber);
         addLog(`PAIR #${pairNumber} · ${market} · requesting HIGH and LOW proposals`);
 
-        // Both proposals are requested together, then both real contracts are bought together.
-        const results = await Promise.all([
-            executeLeg('TICKHIGH', highTick, amount),
-            executeLeg('TICKLOW', lowTick, amount),
-        ]);
+        const proposalRequests = [
+            { contractType: 'TICKHIGH' as const, selectedTick: highTick },
+            { contractType: 'TICKLOW' as const, selectedTick: lowTick },
+        ];
+        const proposals = await Promise.all(proposalRequests.map(({ contractType, selectedTick }) =>
+            sendRequest({
+                proposal: 1,
+                amount,
+                basis: 'stake',
+                contract_type: contractType,
+                currency: client.currency,
+                duration: DURATION_TICKS,
+                duration_unit: 't',
+                selected_tick: selectedTick,
+                underlying_symbol: market,
+            })
+        ));
+        const proposalIds = proposals.map((response, index) => {
+            const proposalId = response?.proposal?.id;
+            if (!proposalId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} price proposal.`);
+            return proposalId;
+        });
+
+        // Wait for both quotes before sending either buy request, so the pair is entered as closely together as possible.
+        const purchases = await Promise.all(proposalIds.map(proposalId =>
+            sendRequest({ buy: proposalId, price: amount })
+        ));
+        const contractIds = purchases.map((response, index) => {
+            const contractId = response?.buy?.contract_id;
+            if (!contractId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} contract ID.`);
+            addLog(`BOUGHT ${proposalRequests[index].contractType} · ${market} · predicted tick ${proposalRequests[index].selectedTick} · contract #${contractId}`);
+            return Number(contractId);
+        });
+
+        const results = await Promise.all(contractIds.map(contractId => waitForContract(contractId)));
         const pairProfit = results.reduce((sum, contract) => sum + Number(contract.profit || 0), 0);
         pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
         setPnl(pnlRef.current);
         results.forEach((contract, index) => {
-            const type = index === 0 ? 'TICKHIGH' : 'TICKLOW';
+            const type = proposalRequests[index].contractType;
             addLog(`${type} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
         });
         addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
