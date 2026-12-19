@@ -99,15 +99,17 @@ const Myg = observer(() => {
                 // Use the live Deriv active_symbols response as the source of truth.
                 // Do not hard-code symbol codes for indices that may not be enabled for this account.
                 const volatilityOrder = [
-                    /volatility\s*15(?!\d)/i,
-                    /volatility\s*10(?!\d)/i,
-                    /volatility\s*25(?!\d)/i,
-                    /volatility\s*30(?!\d)/i,
-                    /volatility\s*50(?!\d)/i,
-                    /volatility\s*70(?!\d)/i,
-                    /volatility\s*90(?!\d)/i,
-                    /volatility\s*100(?!\d)/i,
-                    /volatility\s*1\s*\\(\s*1s\s*\\)/i,
+                    /volatility\\s*15(?!\\d)/i,
+                    /volatility\\s*10(?!\\d)/i,
+                    /volatility\\s*25(?!\\d)/i,
+                    /volatility\\s*30(?!\\d)/i,
+                    /volatility\\s*50(?!\\d)/i,
+                    /volatility\\s*70(?!\\d)/i,
+                    /volatility\\s*75(?!\\d)/i,
+                    /volatility\\s*90(?!\\d)/i,
+                    /volatility\\s*100(?!\\d)/i,
+                    // Include every 1-second Volatility variant returned by Deriv.
+                    /volatility\\s*\\d+\\s*\\(\\s*1s\\s*\\)/i,
                 ];
                 const volatility = allSymbols
                     .filter(item => {
