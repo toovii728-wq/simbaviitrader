@@ -318,10 +318,12 @@ const Myg = observer(() => {
                 entryPrice,
                 market,
                 amount,
-                // Standard relative barriers: HIGHER above entry, LOWER below entry.
-                // Both proposals and both buy requests are submitted concurrently; each leg keeps its own duration.
-                { offset: highOffset, sideDir: '+', duration: highDuration, payoutMult: highMult },
-                { offset: lowOffset, sideDir: '-', duration: lowDuration, payoutMult: lowMult }
+                // Hedge orientation: HIGHER barrier below entry; LOWER barrier above entry.
+                // With the same expiry, at least one side is directionally in-the-money for any exit spot
+                // (both can win when exit is between the two barriers). Different expiries remove that property.
+                // Both proposals and buy requests are submitted concurrently; each leg keeps its configured duration.
+                { offset: highOffset, sideDir: '-', duration: highDuration, payoutMult: highMult },
+                { offset: lowOffset, sideDir: '+', duration: lowDuration, payoutMult: lowMult }
             );
             proposalRequests = legs.map(leg => ({
                 contractType: leg.side,
@@ -436,7 +438,11 @@ const Myg = observer(() => {
         pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
         setPnl(pnlRef.current);
         results.forEach((contract, index) => {
-            addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
+            const profit = Number(contract.profit || 0);
+            const entry = contract.entry_spot ?? contract.entry_tick ?? 'n/a';
+            const exit = contract.exit_spot ?? contract.exit_tick ?? 'n/a';
+            const actualBarrier = contract.barrier ?? proposalRequests[index].barrier ?? 'n/a';
+            addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · barrier ${actualBarrier} · entry ${entry} · exit ${exit} · profit ${profit >= 0 ? '+' : ''}${profit.toFixed(2)} ${client.currency}`);
         });
         addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
         if (tradeMode === 'over-under' && martingaleEnabled) {
