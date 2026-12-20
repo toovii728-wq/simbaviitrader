@@ -318,10 +318,10 @@ const Myg = observer(() => {
                 entryPrice,
                 market,
                 amount,
-                // Hedge orientation: HIGHER barrier below entry, LOWER barrier above entry.
-                // Each leg keeps its own user-selected duration.
-                { offset: highOffset, sideDir: '-', duration: highDuration, payoutMult: highMult },
-                { offset: lowOffset, sideDir: '+', duration: lowDuration, payoutMult: lowMult }
+                // Standard relative barriers: HIGHER above entry, LOWER below entry.
+                // Both proposals and both buy requests are submitted concurrently; each leg keeps its own duration.
+                { offset: highOffset, sideDir: '+', duration: highDuration, payoutMult: highMult },
+                { offset: lowOffset, sideDir: '-', duration: lowDuration, payoutMult: lowMult }
             );
             proposalRequests = legs.map(leg => ({
                 contractType: leg.side,
