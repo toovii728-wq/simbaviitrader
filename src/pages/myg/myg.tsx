@@ -365,7 +365,9 @@ const Myg = observer(() => {
             sendRequest({
                 proposal: 1,
                 amount,
-                // The current Deriv API accepts stake basis only; payout basis fails validation.
+                // New Deriv API: only a streamed proposal ID can be used by buy.
+                // Keep the quote subscription alive until the paired buy requests are sent.
+                subscribe: 1,
                 basis: 'stake',
                 contract_type: request.contractType,
                 currency: client.currency,
@@ -415,6 +417,13 @@ const Myg = observer(() => {
             }
             return sendRequest({ buy: proposalId, price: askPrice });
         }));
+        // Release the live proposal streams after both buy requests have been submitted.
+        proposals.forEach(response => {
+            const subscriptionId = response?.subscription?.id;
+            if (subscriptionId !== undefined) {
+                try { api_base.api?.send({ forget: subscriptionId }); } catch { /* connection may have closed */ }
+            }
+        });
         const contractIds = purchases.map((response, index) => {
             const contractId = response?.buy?.contract_id;
             if (!contractId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} contract ID.`);
