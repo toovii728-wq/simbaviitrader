@@ -22,8 +22,11 @@ const Matches = observer(() => {
     const [status, setStatus] = useState('Connecting to Deriv…');
     const [error, setError] = useState('');
     const [limit, setLimit] = useState(100);
+    const [tickTotal, setTickTotal] = useState(0);
     const [isLive, setIsLive] = useState(false);
     const subscriptionId = useRef<string | number | undefined>(undefined);
+    const limitRef = useRef(limit);
+    limitRef.current = limit;
 
     const loadMarkets = useCallback(async () => {
         try {
@@ -62,6 +65,7 @@ const Matches = observer(() => {
         const api = api_base.api;
         if (connectionStatus !== CONNECTION_STATUS.OPENED || !api || api.connection?.readyState !== 1 || !symbol) return;
         setTicks([]);
+        setTickTotal(0);
         setError('');
         setStatus('Subscribing to live Deriv ticks…');
         let active = true;
@@ -83,7 +87,10 @@ const Matches = observer(() => {
             if (data?.subscription?.id !== undefined) subscriptionId.current = data.subscription.id;
             const quote = Number(tick.quote);
             const digit = getLastDigit(quote, Number(tick.pip_size));
-            setTicks(previous => [...previous.slice(-(limit - 1)), { quote, digit, epoch: Number(tick.epoch) || Date.now() / 1000 }]);
+            // Keep one continuous Deriv subscription. The selected analysis window must not
+            // restart the stream or reset the incoming tick counter.
+            setTicks(previous => [...previous.slice(-999), { quote, digit, epoch: Number(tick.epoch) || Date.now() / 1000 }]);
+            setTickTotal(previous => previous + 1);
             setIsLive(true);
             setStatus('LIVE · receiving Deriv ticks');
         });
@@ -96,17 +103,18 @@ const Matches = observer(() => {
                 subscriptionId.current = undefined;
             }
         };
-    }, [connectionStatus, symbol, limit]);
+    }, [connectionStatus, symbol]);
 
-    const counts = useMemo(() => Array.from({ length: 10 }, (_, digit) => ticks.filter(t => t.digit === digit).length), [ticks]);
+    const analysisTicks = useMemo(() => ticks.slice(-limit), [ticks, limit]);
+    const counts = useMemo(() => Array.from({ length: 10 }, (_, digit) => analysisTicks.filter(t => t.digit === digit).length), [analysisTicks]);
     const prediction = useMemo(() => {
-        if (ticks.length < 20) return null;
+        if (analysisTicks.length < 20) return null;
         const max = Math.max(...counts);
         const leaders = counts.map((count, digit) => ({ digit, count })).filter(item => item.count === max);
-        const last = ticks[ticks.length - 1]?.digit;
+        const last = analysisTicks[analysisTicks.length - 1]?.digit;
         const chosen = leaders.length === 1 ? leaders[0] : leaders.find(item => item.digit !== last) || leaders[0];
-        return { digit: chosen.digit, count: chosen.count, confidence: (chosen.count / ticks.length) * 100 };
-    }, [counts, ticks]);
+        return { digit: chosen.digit, count: chosen.count, confidence: (chosen.count / analysisTicks.length) * 100 };
+    }, [counts, analysisTicks]);
 
     const selectedName = markets.find(item => item.symbol === symbol)?.display_name || symbol;
     return (
@@ -139,26 +147,26 @@ const Matches = observer(() => {
             <div className='matches-page__grid'>
                 <article className='matches-page__panel matches-page__prediction'>
                     <span className='matches-page__eyebrow'>MATCHES · NEXT DIGIT ESTIMATE</span>
-                    {prediction ? <><strong>{prediction.digit}</strong><p>Most frequent digit in the latest {ticks.length} received ticks.</p><div className='matches-page__meter'><span style={{ width: prediction.confidence + '%' }} /></div><small>Historical frequency: {prediction.confidence.toFixed(1)}% · Not a guaranteed probability</small></> : <><strong>—</strong><p>Waiting for at least 20 live ticks to calculate a signal.</p></>}
+                    {prediction ? <><strong>{prediction.digit}</strong><p>Most frequent digit in the latest {analysisTicks.length} received ticks.</p><div className='matches-page__meter'><span style={{ width: prediction.confidence + '%' }} /></div><small>Historical frequency: {prediction.confidence.toFixed(1)}% · Not a guaranteed probability</small></> : <><strong>—</strong><p>Waiting for at least 20 live ticks to calculate a signal.</p></>}
                 </article>
                 <article className='matches-page__panel'>
                     <span className='matches-page__eyebrow'>LIVE MARKET</span>
                     <h3>{selectedName}</h3>
-                    <strong className='matches-page__quote'>{ticks.length ? ticks[ticks.length - 1].quote : '—'}</strong>
-                    <p>Latest last digit: <b>{ticks.length ? ticks[ticks.length - 1].digit : '—'}</b></p>
-                    <p>Live ticks received: <b>{ticks.length} / {limit}</b></p>
+                    <strong className='matches-page__quote'>{analysisTicks.length ? analysisTicks[analysisTicks.length - 1].quote : '—'}</strong>
+                    <p>Latest last digit: <b>{analysisTicks.length ? analysisTicks[analysisTicks.length - 1].digit : '—'}</b></p>
+                    <p>Live ticks received: <b>{analysisTicks.length} / {limit} (total received: {tickTotal})</b></p>
                 </article>
             </div>
             <article className='matches-page__panel matches-page__distribution'>
-                <div className='matches-page__section-heading'><h3>Digit frequency</h3><span>{ticks.length} live ticks</span></div>
+                <div className='matches-page__section-heading'><h3>Digit frequency</h3><span>{analysisTicks.length} selected · {tickTotal} total received</span></div>
                 <div className='matches-page__digits'>
                     {counts.map((count, digit) => <div className='matches-page__digit' key={digit}><b>{digit}</b><div className='matches-page__bar'><span style={{ height: (ticks.length ? Math.max(3, count / ticks.length * 100) : 0) + '%' }} /></div><small>{count}</small></div>)}
                 </div>
             </article>
             <article className='matches-page__panel'>
-                <div className='matches-page__section-heading'><h3>Recent Deriv ticks</h3><span>Newest first</span></div>
+                <div className='matches-page__section-heading'><h3>Recent Deriv ticks</h3><span>Newest first · continuous Deriv stream</span></div>
                 <div className='matches-page__history'>
-                    {[...ticks].reverse().slice(0, 20).map((tick, index) => <div key={tick.epoch + '-' + index}><span>{new Date(tick.epoch * 1000).toLocaleTimeString()}</span><b>{tick.quote}</b><strong>{tick.digit}</strong></div>)}
+                    {[...analysisTicks].reverse().slice(0, 20).map((tick, index) => <div key={tick.epoch + '-' + index}><span>{new Date(tick.epoch * 1000).toLocaleTimeString()}</span><b>{tick.quote}</b><strong>{tick.digit}</strong></div>)}
                     {!ticks.length && <p>Waiting for live ticks from Deriv…</p>}
                 </div>
             </article>
