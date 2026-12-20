@@ -40,6 +40,7 @@ import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import RunPanel from '../../components/run-panel';
 import Myg from '../myg/myg';
+import Matches from '../matches/matches';
 import ChartModal from '../chart/chart-modal';
 import Dashboard from '../dashboard';
 import RunStrategy from '../dashboard/run-strategy';
@@ -79,7 +80,7 @@ const AppWrapper = observer(() => {
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
     const init_render = React.useRef(true);
-    const hash = ['dashboard', 'bot_builder', 'myg', 'chart', 'tutorial'];
+    const hash = ['dashboard', 'bot_builder', 'myg', 'matches', 'chart', 'tutorial'];
     const { isDesktop } = useDevice();
     const location = useLocation();
     const navigate = useNavigate();
@@ -411,6 +412,12 @@ const AppWrapper = observer(() => {
                                 id='id-myg'
                             >
                                 <Myg />
+                            </div>
+                            <div
+                                label={<span>Matches</span>}
+                                id='id-matches'
+                            >
+                                <Matches />
                             </div>
                             <div
                                 label={
