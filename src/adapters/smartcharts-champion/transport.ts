@@ -13,6 +13,69 @@ const logger = {
     error: console.error.bind(console, '[SmartCharts Transport]'),
 };
 
+// Shared mirror of the SmartChart's EXISTING Deriv tick subscription.
+// Matches reads this buffer and listens to it; it never opens its own tick subscription.
+export type ExistingDerivTick = { symbol: string; quote: number; epoch: number; pip_size?: number };
+const existingTickBuffers = new Map<string, ExistingDerivTick[]>();
+const existingTickListeners = new Map<string, Set<(tick: ExistingDerivTick) => void>>();
+
+function publishExistingTick(symbol: string, tick: ExistingDerivTick) {
+    if (!symbol || !Number.isFinite(tick.quote) || !Number.isFinite(tick.epoch)) return;
+    const buffer = existingTickBuffers.get(symbol) || [];
+    const last = buffer[buffer.length - 1];
+    if (!last || last.epoch !== tick.epoch || last.quote !== tick.quote) {
+        buffer.push(tick);
+        if (buffer.length > 1000) buffer.splice(0, buffer.length - 1000);
+        existingTickBuffers.set(symbol, buffer);
+        existingTickListeners.get(symbol)?.forEach(listener => listener(tick));
+    }
+}
+
+function mirrorExistingStreamMessage(message: any, fallbackSymbol: string) {
+    const symbol = String(message?.tick?.symbol || message?.echo_req?.ticks_history || fallbackSymbol || '');
+    const pipSize = Number(message?.pip_size ?? message?.tick?.pip_size);
+    const history = message?.history;
+    if (Array.isArray(history?.prices) && Array.isArray(history?.times)) {
+        history.prices.forEach((price: number, index: number) => {
+            publishExistingTick(symbol, {
+                symbol,
+                quote: Number(price),
+                epoch: Number(history.times[index]),
+                pip_size: Number.isFinite(pipSize) ? pipSize : undefined,
+            });
+        });
+    }
+    const tick = message?.tick;
+    if (tick) {
+        const tickPipSize = Number(tick.pip_size ?? pipSize);
+        publishExistingTick(symbol, {
+            symbol,
+            quote: Number(tick.quote),
+            epoch: Number(tick.epoch),
+            pip_size: Number.isFinite(tickPipSize) ? tickPipSize : undefined,
+        });
+    }
+}
+
+/** Return ticks already observed from the active SmartChart subscription. */
+export function getExistingDerivTicks(symbol: string): ExistingDerivTick[] {
+    return [...(existingTickBuffers.get(symbol) || [])];
+}
+
+/** Listen to the active SmartChart subscription without creating a Deriv request. */
+export function subscribeToExistingDerivTicks(
+    symbol: string,
+    listener: (tick: ExistingDerivTick) => void
+): () => void {
+    const listeners = existingTickListeners.get(symbol) || new Set<(tick: ExistingDerivTick) => void>();
+    listeners.add(listener);
+    existingTickListeners.set(symbol, listeners);
+    return () => {
+        listeners.delete(listener);
+        if (!listeners.size) existingTickListeners.delete(symbol);
+    };
+}
+
 /**
  * Create transport wrapper around chart_api.api
  * @returns TTransport implementation
@@ -62,6 +125,7 @@ export function createTransport(): TTransport {
 
                     // Forward the message if it matches our subscription
                     if (subscriptionId === storedSub.realSubscriptionId) {
+                        mirrorExistingStreamMessage(data, String(storedSub.request?.ticks_history || ''));
                         callback(data);
                     }
                 }
@@ -89,7 +153,8 @@ export function createTransport(): TTransport {
                             subscriptions.set(tempId, storedSub);
                         }
 
-                        // Call callback with initial response
+                        // Mirror the initial history returned by this same subscription.
+                        mirrorExistingStreamMessage(response, String(subscribeRequest.ticks_history || ''));
                         callback(response);
                     } else {
                         logger.error('No subscription ID in response:', response);
