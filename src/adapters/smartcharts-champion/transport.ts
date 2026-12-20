@@ -22,8 +22,8 @@ const existingTickListeners = new Map<string, Set<(tick: ExistingDerivTick) => v
 function publishExistingTick(symbol: string, tick: ExistingDerivTick) {
     if (!symbol || !Number.isFinite(tick.quote) || !Number.isFinite(tick.epoch)) return;
     const buffer = existingTickBuffers.get(symbol) || [];
-    const last = buffer[buffer.length - 1];
-    if (!last || last.epoch !== tick.epoch || last.quote !== tick.quote) {
+    const alreadyStored = buffer.some(item => item.epoch === tick.epoch && item.quote === tick.quote);
+    if (!alreadyStored) {
         buffer.push(tick);
         if (buffer.length > 1000) buffer.splice(0, buffer.length - 1000);
         existingTickBuffers.set(symbol, buffer);
