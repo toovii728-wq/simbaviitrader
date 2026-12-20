@@ -50,7 +50,7 @@ const sendRequest = (payload: Record<string, unknown>, timeoutMs = 15000): Promi
             if (data?.req_id !== req_id) return;
             subscription.unsubscribe();
             window.clearTimeout(timer);
-            if (data.error) reject(new Error(data.error.message || 'Deriv request failed.'));
+            if (data.error) reject(new Error(`${data.error.code ? `[${data.error.code}] ` : ''}${data.error.message || 'Deriv request failed.'}`));
             else resolve(data);
         });
         const timer = window.setTimeout(() => {
@@ -361,7 +361,7 @@ const Myg = observer(() => {
             ];
             addLog(`PAIR #${pairNumber} · ${market} · requesting ${highPredType} (tick ${highTick}) and ${lowPredType} (tick ${lowTick})`);
         }
-        const proposals = await Promise.all(proposalRequests.map(request =>
+        const proposalResults = await Promise.allSettled(proposalRequests.map(request =>
             sendRequest({
                 proposal: 1,
                 amount,
@@ -376,6 +376,22 @@ const Myg = observer(() => {
                 underlying_symbol: market,
             })
         ));
+        const proposalFailures = proposalResults
+            .map((result, index) => ({ result, request: proposalRequests[index] }))
+            .filter(item => item.result.status === 'rejected')
+            .map(item => {
+                const reason = item.result.status === 'rejected' ? item.result.reason : null;
+                const message = reason instanceof Error ? reason.message : String(reason || 'Unknown proposal error');
+                addLog(`PROPOSAL REJECTED · ${item.request.label} · ${message} · duration ${item.request.duration} ticks · barrier ${item.request.barrier ?? 'none'} · symbol ${market}`);
+                return `${item.request.label}: ${message}`;
+            });
+        if (proposalFailures.length) {
+            throw new Error(`Deriv rejected ${proposalFailures.length} proposal(s): ${proposalFailures.join(' | ')}. No contracts were bought.`);
+        }
+        const proposals = proposalResults.map(result => {
+            if (result.status !== 'fulfilled') throw new Error('Proposal request failed unexpectedly.');
+            return result.value;
+        });
         const proposalIds = proposals.map((response, index) => {
             const proposalId = response?.proposal?.id;
             if (!proposalId) throw new Error(`Deriv did not return a ${proposalRequests[index].contractType} price proposal.`);
