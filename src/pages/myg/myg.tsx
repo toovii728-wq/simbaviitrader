@@ -297,7 +297,8 @@ const Myg = observer(() => {
         const lowDuration = Number(lowPayoutDuration);
         if (tradeMode === 'high-payout') {
             if (!Number.isFinite(highOffset) || highOffset <= 0 || !Number.isFinite(lowOffset) || lowOffset <= 0) throw new Error('Both high-payout barrier offsets must be greater than zero.');
-            if (!Number.isInteger(highDuration) || highDuration < 1 || !Number.isInteger(lowDuration) || lowDuration < 1) throw new Error('Both high-payout durations must be whole ticks (minimum 1).');
+            if (!Number.isInteger(highDuration) || highDuration < 5 || highDuration > 10 || !Number.isInteger(lowDuration) || lowDuration < 5 || lowDuration > 10) throw new Error('High Payout durations must be whole ticks between 5 and 10.');
+            if (highDuration !== lowDuration) throw new Error('HEDGE BLOCKED: HIGHER and LOWER must use the same duration/expiry. Set both durations to the same number of ticks.');
         }
         if (!market) throw new Error('Select a Volatility index first.');
         if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
@@ -314,9 +315,9 @@ const Myg = observer(() => {
                 market,
                 amount,
                 // Hedge orientation: HIGHER barrier below entry; LOWER barrier above entry.
-                // With the same expiry, at least one side is directionally in-the-money for any exit spot
-                // (both can win when exit is between the two barriers). Different expiries remove that property.
-                // Both proposals and buy requests are submitted concurrently; each leg keeps its configured duration.
+                // Enforce identical duration/expiry before requesting either quote.
+                // This improves hedge alignment but cannot guarantee a winning leg or prevent both losses
+                // if execution timing, contract settlement rules, or market movement differ.
                 { offset: highOffset, sideDir: '-', duration: highDuration },
                 { offset: lowOffset, sideDir: '+', duration: lowDuration }
             );
@@ -581,14 +582,14 @@ const Myg = observer(() => {
                     <label>HIGHER barrier offset
                         <input type='number' min='0.0001' step='0.0001' value={highPayoutOffset} onChange={event => setHighPayoutOffset(event.target.value)} disabled={running} />
                     </label>
-                    <label>HIGHER duration (ticks)
-                        <input type='number' min='1' step='1' value={highPayoutDuration} onChange={event => setHighPayoutDuration(event.target.value)} disabled={running} />
+                    <label>HIGHER duration (ticks, 5–10)
+                        <input type='number' min='5' max='10' step='1' value={highPayoutDuration} onChange={event => { setHighPayoutDuration(event.target.value); setLowPayoutDuration(event.target.value); }} disabled={running} />
                     </label>
                     <label>LOWER barrier offset
                         <input type='number' min='0.0001' step='0.0001' value={lowPayoutOffset} onChange={event => setLowPayoutOffset(event.target.value)} disabled={running} />
                     </label>
-                    <label>LOWER duration (ticks)
-                        <input type='number' min='1' step='1' value={lowPayoutDuration} onChange={event => setLowPayoutDuration(event.target.value)} disabled={running} />
+                    <label>LOWER duration (ticks, synced 5–10)
+                        <input type='number' min='5' max='10' step='1' value={lowPayoutDuration} onChange={event => { setLowPayoutDuration(event.target.value); setHighPayoutDuration(event.target.value); }} disabled={running} />
                     </label>
                 </>}
                 {tradeMode === 'ticks' && <>
@@ -636,7 +637,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair uses stake basis and buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair requires matching HIGHER/LOWER durations (5–10 ticks), keeps HIGHER barrier below entry and LOWER barrier above entry, and waits for both Deriv quotes before sending both buy requests. These safeguards align the hedge but cannot guarantee that one leg wins or prevent both legs from losing. It buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
