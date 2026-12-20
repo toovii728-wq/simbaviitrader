@@ -11,8 +11,8 @@ let nextRequestId = 810000;
 
 const DURATION_TICKS = 5;
 
-type HighPayoutConfig = { offset: number; sideDir: '+' | '-'; duration: number; payoutMult: number };
-type HighPayoutLeg = { market: string; side: 'HIGHER' | 'LOWER'; entryPrice: number; barrier: string; duration: number; duration_unit: 't'; stake: number; payoutMult: number };
+type HighPayoutConfig = { offset: number; sideDir: '+' | '-'; duration: number };
+type HighPayoutLeg = { market: string; side: 'HIGHER' | 'LOWER'; entryPrice: number; barrier: string; duration: number; duration_unit: 't'; stake: number };
 
 // Build the two independently configured relative-barrier contracts.
 // payoutMult is converted to a requested payout amount in the Deriv proposal.
@@ -20,8 +20,8 @@ const buildHighPayoutJamaaPair = (
     entryPrice: number,
     market = 'R_100',
     stake = 2,
-    highCfg: HighPayoutConfig = { offset: 1.5, sideDir: '+', duration: 5, payoutMult: 2.8 },
-    lowCfg: HighPayoutConfig = { offset: 1.5, sideDir: '-', duration: 5, payoutMult: 2.8 }
+    highCfg: HighPayoutConfig = { offset: 1.5, sideDir: '+', duration: 5 },
+    lowCfg: HighPayoutConfig = { offset: 1.5, sideDir: '-', duration: 5 }
 ): HighPayoutLeg[] => {
     const base = Number(entryPrice);
     const decimals = Math.min(6, (String(entryPrice).split('.')[1] || '').length || 2);
@@ -32,8 +32,8 @@ const buildHighPayoutJamaaPair = (
         return `${sign}${off}`;
     };
     return [
-        { market, side: 'HIGHER', entryPrice: base, barrier: fmtBarrier(highCfg), duration: highCfg.duration, duration_unit: 't', stake: safeStake, payoutMult: highCfg.payoutMult },
-        { market, side: 'LOWER', entryPrice: base, barrier: fmtBarrier(lowCfg), duration: lowCfg.duration, duration_unit: 't', stake: safeStake, payoutMult: lowCfg.payoutMult },
+        { market, side: 'HIGHER', entryPrice: base, barrier: fmtBarrier(highCfg), duration: highCfg.duration, duration_unit: 't', stake: safeStake },
+        { market, side: 'LOWER', entryPrice: base, barrier: fmtBarrier(lowCfg), duration: lowCfg.duration, duration_unit: 't', stake: safeStake },
     ];
 };
 
@@ -153,8 +153,6 @@ const Myg = observer(() => {
     const [lowPayoutOffset, setLowPayoutOffset] = useState('1.5');
     const [highPayoutDuration, setHighPayoutDuration] = useState('5');
     const [lowPayoutDuration, setLowPayoutDuration] = useState('5');
-    const [highPayoutMult, setHighPayoutMult] = useState('2.8');
-    const [lowPayoutMult, setLowPayoutMult] = useState('2.8');
     const [overNumber, setOverNumber] = useState('5');
     const [underNumber, setUnderNumber] = useState('3');
     const [overUnderDuration, setOverUnderDuration] = useState('5');
@@ -297,19 +295,16 @@ const Myg = observer(() => {
         const lowOffset = Number(lowPayoutOffset);
         const highDuration = Number(highPayoutDuration);
         const lowDuration = Number(lowPayoutDuration);
-        const highMult = Number(highPayoutMult);
-        const lowMult = Number(lowPayoutMult);
         if (tradeMode === 'high-payout') {
             if (!Number.isFinite(highOffset) || highOffset <= 0 || !Number.isFinite(lowOffset) || lowOffset <= 0) throw new Error('Both high-payout barrier offsets must be greater than zero.');
             if (!Number.isInteger(highDuration) || highDuration < 1 || !Number.isInteger(lowDuration) || lowDuration < 1) throw new Error('Both high-payout durations must be whole ticks (minimum 1).');
-            if (!Number.isFinite(highMult) || highMult <= 1 || !Number.isFinite(lowMult) || lowMult <= 1) throw new Error('Both payout multipliers must be greater than 1.');
         }
         if (!market) throw new Error('Select a Volatility index first.');
         if (!client.currency) throw new Error('Your Deriv account currency is not available. Reconnect your account.');
 
         const pairNumber = ++pairsRef.current;
         setPairs(pairNumber);
-        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string; targetPayoutMult?: number }>;
+        let proposalRequests: Array<{ contractType: string; label: string; duration: number; selectedTick?: number; barrier?: string }>;
         if (tradeMode === 'high-payout') {
             const tickResponse = await sendRequest({ ticks: market });
             const entryPrice = Number(tickResponse?.tick?.quote);
@@ -322,17 +317,16 @@ const Myg = observer(() => {
                 // With the same expiry, at least one side is directionally in-the-money for any exit spot
                 // (both can win when exit is between the two barriers). Different expiries remove that property.
                 // Both proposals and buy requests are submitted concurrently; each leg keeps its configured duration.
-                { offset: highOffset, sideDir: '-', duration: highDuration, payoutMult: highMult },
-                { offset: lowOffset, sideDir: '+', duration: lowDuration, payoutMult: lowMult }
+                { offset: highOffset, sideDir: '-', duration: highDuration },
+                { offset: lowOffset, sideDir: '+', duration: lowDuration }
             );
             proposalRequests = legs.map(leg => ({
                 contractType: leg.side,
                 label: leg.side,
                 duration: leg.duration,
                 barrier: leg.barrier,
-                targetPayoutMult: leg.payoutMult,
             }));
-            addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks, payout target ×${highMult} · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks, payout target ×${lowMult}`);
+            addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks · payout will use Deriv live quotes.`);
         } else if (tradeMode === 'over-under') {
             addLog(`Waiting for live ${market} last digit to hit ${triggerOne} OR ${triggerTwo}. No contracts will be bought before a trigger.`);
             const triggeredDigit = await waitForDigitTrigger(market, [triggerOne, triggerTwo]);
@@ -411,12 +405,8 @@ const Myg = observer(() => {
                 throw new Error(`Deriv returned an invalid ${request.contractType} proposal price.`);
             }
             const quotedPayout = Number(response?.proposal?.payout);
-            if (request.targetPayoutMult !== undefined) {
-                const actualMultiplier = Number.isFinite(quotedPayout) && askPrice > 0 ? quotedPayout / askPrice : 0;
-                if (actualMultiplier + 0.000001 < request.targetPayoutMult) {
-                    throw new Error(`${request.contractType} quoted payout multiplier is ${actualMultiplier.toFixed(2)}×, below your ${request.targetPayoutMult.toFixed(2)}× target. Deriv sets the payout for this contract; reduce the target or adjust the barrier/duration.`);
-                }
-            }
+            const actualMultiplier = Number.isFinite(quotedPayout) && askPrice > 0 ? quotedPayout / askPrice : null;
+            addLog(`DERIV QUOTE · ${request.label} · stake ${askPrice.toFixed(2)} ${client.currency} · payout ${Number.isFinite(quotedPayout) ? `${quotedPayout.toFixed(2)} ${client.currency}` : 'not supplied'}${actualMultiplier !== null ? ` · multiplier ${actualMultiplier.toFixed(2)}×` : ''}. Using Deriv's actual quote; no local payout minimum.`);
             return sendRequest({ buy: proposalId, price: askPrice });
         }));
         // Release the live proposal streams after both buy requests have been submitted.
@@ -594,17 +584,11 @@ const Myg = observer(() => {
                     <label>HIGHER duration (ticks)
                         <input type='number' min='1' step='1' value={highPayoutDuration} onChange={event => setHighPayoutDuration(event.target.value)} disabled={running} />
                     </label>
-                    <label>HIGHER payout multiplier
-                        <input type='number' min='1.01' step='0.1' value={highPayoutMult} onChange={event => setHighPayoutMult(event.target.value)} disabled={running} />
-                    </label>
                     <label>LOWER barrier offset
                         <input type='number' min='0.0001' step='0.0001' value={lowPayoutOffset} onChange={event => setLowPayoutOffset(event.target.value)} disabled={running} />
                     </label>
                     <label>LOWER duration (ticks)
                         <input type='number' min='1' step='1' value={lowPayoutDuration} onChange={event => setLowPayoutDuration(event.target.value)} disabled={running} />
-                    </label>
-                    <label>LOWER payout multiplier
-                        <input type='number' min='1.01' step='0.1' value={lowPayoutMult} onChange={event => setLowPayoutMult(event.target.value)} disabled={running} />
                     </label>
                 </>}
                 {tradeMode === 'ticks' && <>
@@ -652,7 +636,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair uses stake basis and buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
