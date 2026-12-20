@@ -158,6 +158,10 @@ const Myg = observer(() => {
     const [overNumber, setOverNumber] = useState('5');
     const [underNumber, setUnderNumber] = useState('3');
     const [overUnderDuration, setOverUnderDuration] = useState('5');
+    const [martingaleEnabled, setMartingaleEnabled] = useState(false);
+    const [maxMartingaleSteps, setMaxMartingaleSteps] = useState('5');
+    const martingaleStakeRef = useRef(0);
+    const martingaleStepRef = useRef(0);
     const [entryTriggerOne, setEntryTriggerOne] = useState('4');
     const [entryTriggerTwo, setEntryTriggerTwo] = useState('5');
     const [highPred, setHighPred] = useState('1');
@@ -258,7 +262,10 @@ const Myg = observer(() => {
     }, [connectionStatus, loadSymbols]);
 
     const runPair = async () => {
-        const amount = Number(stake);
+        const baseAmount = Number(stake);
+        const amount = tradeMode === 'over-under' && martingaleEnabled
+            ? (martingaleStakeRef.current > 0 ? martingaleStakeRef.current : baseAmount)
+            : baseAmount;
         const highTick = Number(highPred);
         const lowTick = Number(lowPred);
         if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid stake amount.');
@@ -276,6 +283,7 @@ const Myg = observer(() => {
             if (!Number.isInteger(overDigit) || overDigit < 0 || overDigit > 8) throw new Error('OVER number must be a whole digit from 0 to 8.');
             if (!Number.isInteger(underDigit) || underDigit < 1 || underDigit > 9) throw new Error('UNDER number must be a whole digit from 1 to 9.');
             if (!Number.isInteger(overUnderTicks) || overUnderTicks < 1) throw new Error('Over / Under duration must be at least 1 tick.');
+            if (martingaleEnabled && (!Number.isInteger(Number(maxMartingaleSteps)) || Number(maxMartingaleSteps) < 1 || Number(maxMartingaleSteps) > 10)) throw new Error('Martingale maximum steps must be between 1 and 10.');
         }
         const offset = Number(barrierOffset);
         const higherTicks = Number(higherDuration);
@@ -330,7 +338,7 @@ const Myg = observer(() => {
                 { contractType: 'DIGITOVER', label: `OVER ${overDigit}`, duration: overUnderTicks, barrier: String(overDigit) },
                 { contractType: 'DIGITUNDER', label: `UNDER ${underDigit}`, duration: overUnderTicks, barrier: String(underDigit) },
             ];
-            addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks`);
+            addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks · stake ${amount.toFixed(2)} per contract${martingaleEnabled ? ` · Martingale x2 step ${martingaleStepRef.current}/${maxMartingaleSteps}` : ''}`);
         } else if (tradeMode === 'higher-lower') {
             // Deriv expects a signed relative barrier for these short-duration contracts.
             // HIGHER wins above its target, so place its target below entry (-offset).
@@ -404,6 +412,22 @@ const Myg = observer(() => {
             addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · ${Number(contract.profit || 0) >= 0 ? '+' : ''}${Number(contract.profit || 0).toFixed(2)} ${client.currency}`);
         });
         addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
+        if (tradeMode === 'over-under' && martingaleEnabled) {
+            if (pairProfit < 0) {
+                if (martingaleStepRef.current >= Number(maxMartingaleSteps)) {
+                    addLog(`MARTINGALE LIMIT REACHED · ${maxMartingaleSteps} recovery steps used. MYG stopped to prevent further stake escalation.`);
+                    runningRef.current = false;
+                } else {
+                    martingaleStakeRef.current = Number((amount * 2).toFixed(2));
+                    martingaleStepRef.current += 1;
+                    addLog(`MARTINGALE x2 · next pair stake per contract: ${martingaleStakeRef.current.toFixed(2)} ${client.currency} · step ${martingaleStepRef.current}/${maxMartingaleSteps}`);
+                }
+            } else {
+                martingaleStakeRef.current = baseAmount;
+                martingaleStepRef.current = 0;
+                addLog(`MARTINGALE RESET · pair result was not a net loss. Next pair returns to base stake ${baseAmount.toFixed(2)} ${client.currency}.`);
+            }
+        }
         return pnlRef.current;
     };
 
@@ -414,8 +438,12 @@ const Myg = observer(() => {
             return;
         }
         runningRef.current = true;
+        if (tradeMode === 'over-under') {
+            martingaleStakeRef.current = Number(stake) || 0;
+            martingaleStepRef.current = 0;
+        }
         setRunning(true);
-        addLog(`MYG started · ${mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}`);
+        addLog(`MYG started · ${mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ' · Martingale x2 ON' : ''}`);
         try {
             do {
                 const total = await runPair();
@@ -507,6 +535,13 @@ const Myg = observer(() => {
                     <label>Duration (ticks)
                         <input type='number' min='1' step='1' value={overUnderDuration} onChange={event => setOverUnderDuration(event.target.value)} disabled={running} />
                     </label>
+                    <label className='myg__martingale-toggle'>
+                        <input type='checkbox' checked={martingaleEnabled} onChange={event => setMartingaleEnabled(event.target.checked)} disabled={running} />
+                        Martingale x2 (double stake after a net losing pair)
+                    </label>
+                    {martingaleEnabled && <label>Maximum Martingale recovery steps (1–10)
+                        <input type='number' min='1' max='10' step='1' value={maxMartingaleSteps} onChange={event => setMaxMartingaleSteps(event.target.value)} disabled={running} />
+                    </label>}
                 </>}
                 {tradeMode === 'higher-lower' && <>
                     <label>Barrier offset (price units)
@@ -584,7 +619,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
