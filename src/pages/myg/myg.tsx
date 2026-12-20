@@ -145,7 +145,7 @@ const Myg = observer(() => {
     const [symbolsError, setSymbolsError] = useState('');
     const [market, setMarket] = useState('R_100');
     const [stake, setStake] = useState('1');
-    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout' | 'over-under'>('ticks');
+    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout' | 'over-under' | 'alternating-hl'>('ticks');
     const [barrierOffset, setBarrierOffset] = useState('1');
     const [higherDuration, setHigherDuration] = useState('5');
     const [lowerDuration, setLowerDuration] = useState('2');
@@ -160,6 +160,7 @@ const Myg = observer(() => {
     const [maxMartingaleSteps, setMaxMartingaleSteps] = useState('5');
     const martingaleStakeRef = useRef(0);
     const martingaleStepRef = useRef(0);
+    const nextSideRef = useRef<'HIGHER' | 'LOWER'>('HIGHER');
     const [entryTriggerOne, setEntryTriggerOne] = useState('4');
     const [entryTriggerTwo, setEntryTriggerTwo] = useState('5');
     const [highPred, setHighPred] = useState('1');
@@ -286,7 +287,7 @@ const Myg = observer(() => {
         const offset = Number(barrierOffset);
         const higherTicks = Number(higherDuration);
         const lowerTicks = Number(lowerDuration);
-        if (tradeMode === 'higher-lower') {
+        if (tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') {
             if (!Number.isFinite(offset) || offset <= 0) throw new Error('Barrier offset must be greater than zero.');
             if (!Number.isInteger(higherTicks) || higherTicks < 1) throw new Error('Higher duration must be at least 1 tick.');
             if (!Number.isInteger(lowerTicks) || lowerTicks < 1) throw new Error('Lower duration must be at least 1 tick.');
@@ -338,6 +339,14 @@ const Myg = observer(() => {
                 { contractType: 'DIGITUNDER', label: `UNDER ${underDigit}`, duration: overUnderTicks, barrier: String(underDigit) },
             ];
             addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks · stake ${amount.toFixed(2)} per contract${martingaleEnabled ? ` · Martingale x2 step ${martingaleStepRef.current}/${maxMartingaleSteps}` : ''}`);
+        } else if (tradeMode === 'alternating-hl') {
+            const side = nextSideRef.current;
+            const decimals = Math.min(6, Math.max(0, (barrierOffset.split('.')[1] || '').length || 2));
+            const safeOffset = Math.abs(offset).toFixed(decimals);
+            const duration = side === 'HIGHER' ? higherTicks : lowerTicks;
+            const barrier = side === 'HIGHER' ? `-${safeOffset}` : `+${safeOffset}`;
+            proposalRequests = [{ contractType: side, label: side, duration, barrier }];
+            addLog(`ALTERNATING TRADE #${pairNumber} · ${market} · ${side} · barrier ${barrier} · ${duration} ticks · stake ${amount.toFixed(2)} ${client.currency}`);
         } else if (tradeMode === 'higher-lower') {
             // Deriv expects a signed relative barrier for these short-duration contracts.
             // HIGHER wins above its target, so place its target below entry (-offset).
@@ -426,6 +435,10 @@ const Myg = observer(() => {
 
         const results = await Promise.all(contractIds.map(contractId => waitForContract(contractId)));
         const pairProfit = results.reduce((sum, contract) => sum + Number(contract.profit || 0), 0);
+        if (tradeMode === 'alternating-hl') {
+            nextSideRef.current = nextSideRef.current === 'HIGHER' ? 'LOWER' : 'HIGHER';
+            addLog(`NEXT SIDE · ${nextSideRef.current} will trade after this settled contract.`);
+        }
         pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
         setPnl(pnlRef.current);
         results.forEach((contract, index) => {
@@ -462,12 +475,13 @@ const Myg = observer(() => {
             return;
         }
         runningRef.current = true;
+        if (tradeMode === 'alternating-hl') nextSideRef.current = 'HIGHER';
         if (tradeMode === 'over-under') {
             martingaleStakeRef.current = Number(stake) || 0;
             martingaleStepRef.current = 0;
         }
         setRunning(true);
-        addLog(`MYG started · ${tradeMode === 'over-under' ? 'Over / Under: repeat pairs, wait for a fresh entry trigger after every settled pair' : mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ' · Martingale x2 ON' : ''}`);
+        addLog(`MYG started · ${tradeMode === 'over-under' ? 'Over / Under: repeat pairs, wait for a fresh entry trigger after every settled pair' : tradeMode === 'alternating-hl' ? 'Alternating HIGHER then LOWER, one contract at a time' : mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ' · Martingale x2 ON' : ''}`);
         try {
             do {
                 const total = await runPair();
@@ -519,7 +533,7 @@ const Myg = observer(() => {
             <div className='myg__stats'>
                 <div><span>Pairs</span><strong>{pairs}</strong></div>
                 <div><span>Session P/L</span><strong className={pnl >= 0 ? 'myg__positive' : 'myg__negative'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} {client.currency || ''}</strong></div>
-                <div><span>Trading mode</span><strong>{tradeMode === 'ticks' ? 'High / Low Tick' : tradeMode === 'over-under' ? 'Over / Under' : tradeMode === 'high-payout' ? 'High Payout Pair' : 'Higher / Lower'}</strong></div>
+                <div><span>Trading mode</span><strong>{tradeMode === 'ticks' ? 'High / Low Tick' : tradeMode === 'over-under' ? 'Over / Under' : tradeMode === 'high-payout' ? 'High Payout Pair' : tradeMode === 'alternating-hl' ? 'Alternating H/L' : 'Higher / Lower'}</strong></div>
             </div>
 
             <div className='myg__settings'>
@@ -536,9 +550,10 @@ const Myg = observer(() => {
                     <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
                 </label>
                 <label>Trading mode
-                    <select value={tradeMode} onChange={event => setTradeMode(event.target.value as 'ticks' | 'higher-lower' | 'high-payout' | 'over-under')} disabled={running}>
+                    <select value={tradeMode} onChange={event => { const next = event.target.value as 'ticks' | 'higher-lower' | 'high-payout' | 'over-under' | 'alternating-hl'; setTradeMode(next); if (next === 'alternating-hl') setMode('loop'); }} disabled={running}>
                         <option value='ticks'>High Tick / Low Tick</option>
-                        <option value='higher-lower'>Higher / Lower (barrier)</option>
+                        <option value='higher-lower'>Higher / Lower (both together)</option>
+                        <option value='alternating-hl'>Alternating Higher / Lower</option>
                         <option value='high-payout'>High Payout Pair</option>
                         <option value='over-under'>Over / Under Pair</option>
                     </select>
@@ -567,7 +582,7 @@ const Myg = observer(() => {
                         <input type='number' min='1' max='10' step='1' value={maxMartingaleSteps} onChange={event => setMaxMartingaleSteps(event.target.value)} disabled={running} />
                     </label>}
                 </>}
-                {tradeMode === 'higher-lower' && <>
+                {(tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') && <>
                     <label>Barrier offset (price units)
                         <input type='number' min='0.0001' step='0.0001' value={barrierOffset} onChange={event => setBarrierOffset(event.target.value)} disabled={running} />
                     </label>
@@ -618,8 +633,7 @@ const Myg = observer(() => {
                 </>}
                 <label>Run mode
                     <select value={mode} onChange={event => setMode(event.target.value as 'once' | 'loop')} disabled={running}>
-                        <option value='once'>One pair</option>
-                        <option value='loop'>Repeat pairs</option>
+                        {tradeMode === 'alternating-hl' ? <option value='loop'>Repeat HIGHER / LOWER alternately</option> : <><option value='once'>One pair</option><option value='loop'>Repeat pairs</option></>}
                     </select>
                 </label>
                 <label>Take profit (account currency)
@@ -637,7 +651,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair requires matching HIGHER/LOWER durations (5–10 ticks), keeps HIGHER barrier below entry and LOWER barrier above entry, and waits for both Deriv quotes before sending both buy requests. These safeguards align the hedge but cannot guarantee that one leg wins or prevent both legs from losing. It buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG uses the existing Deriv connection. Alternating Higher / Lower opens one contract at a time: HIGHER (configured duration) first, waits for settlement, then LOWER (configured duration), and repeats. It does not open both sides together in this mode. Other pair modes continue to place their configured contracts. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Martingale x2 doubles the stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair requires matching HIGHER/LOWER durations (5–10 ticks), keeps HIGHER barrier below entry and LOWER barrier above entry, and waits for both Deriv quotes before sending both buy requests. These safeguards align the hedge but cannot guarantee that one leg wins or prevent both legs from losing. It buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
