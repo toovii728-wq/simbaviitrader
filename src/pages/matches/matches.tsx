@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { api_base } from '@/external/bot-skeleton';
 import { getExistingDerivTicks, subscribeToExistingDerivTicks } from '@/adapters/smartcharts-champion/transport';
@@ -143,7 +143,7 @@ const Matches = observer(() => {
             <article className='matches-page__panel matches-page__distribution'>
                 <div className='matches-page__section-heading'><h3>Digit frequency</h3><span>{analysisTicks.length} ticks from the existing stream</span></div>
                 <div className='matches-page__digits'>
-                    {counts.map((count, digit) => <div className='matches-page__digit' key={digit}><b>{digit}</b><div className='matches-page__bar'><span style={{ height: (ticks.length ? Math.max(3, count / ticks.length * 100) : 0) + '%' }} /></div><small>{count}</small></div>)}
+                    {counts.map((count, digit) => <div className='matches-page__digit' key={digit}><b>{digit}</b><div className='matches-page__bar'><span style={{ height: (analysisTicks.length ? Math.max(3, count / analysisTicks.length * 100) : 0) + '%' }} /></div><small>{count}</small></div>)}
                 </div>
             </article>
             <article className='matches-page__panel'>
