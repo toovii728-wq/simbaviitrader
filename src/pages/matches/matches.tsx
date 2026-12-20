@@ -130,6 +130,7 @@ const Matches = observer(() => {
                         <option value={100}>Last 100 ticks</option>
                         <option value={200}>Last 200 ticks</option>
                         <option value={500}>Last 500 ticks</option>
+                        <option value={1000}>Last 1000 ticks</option>
                     </select>
                 </label>
                 <div className={isLive ? 'matches-page__connection is-live' : 'matches-page__connection'}><i />{status}</div>
