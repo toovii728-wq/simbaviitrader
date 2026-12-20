@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { api_base } from '@/external/bot-skeleton';
+import { getExistingDerivTicks, subscribeToExistingDerivTicks } from '@/adapters/smartcharts-champion/transport';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
 import './matches.scss';
 
-type Market = { symbol: string; display_name: string };
+type Market = { symbol: string; display_name: string; pip_size?: number };
 type TickPoint = { quote: number; digit: number; epoch: number };
 
 const getLastDigit = (quote: number, pipSize: number) => {
@@ -22,11 +23,7 @@ const Matches = observer(() => {
     const [status, setStatus] = useState('Connecting to Deriv…');
     const [error, setError] = useState('');
     const [limit, setLimit] = useState(100);
-    const [tickTotal, setTickTotal] = useState(0);
     const [isLive, setIsLive] = useState(false);
-    const subscriptionId = useRef<string | number | undefined>(undefined);
-    const limitRef = useRef(limit);
-    limitRef.current = limit;
 
     const loadMarkets = useCallback(async () => {
         try {
@@ -40,6 +37,7 @@ const Matches = observer(() => {
                 .map((item: any) => ({
                     symbol: item.underlying_symbol || item.symbol,
                     display_name: item.display_name || item.symbol_display_name || item.underlying_symbol_display_name || item.symbol,
+                    pip_size: Number(item.pip || item.pip_size) || undefined,
                 }))
                 .filter((item: Market) => Boolean(item.symbol));
             setMarkets(list);
@@ -62,48 +60,33 @@ const Matches = observer(() => {
     }, [connectionStatus, loadMarkets]);
 
     useEffect(() => {
-        const api = api_base.api;
-        if (connectionStatus !== CONNECTION_STATUS.OPENED || !api || api.connection?.readyState !== 1 || !symbol) return;
-        setTicks([]);
-        setTickTotal(0);
+        if (connectionStatus !== CONNECTION_STATUS.OPENED || !symbol) return;
         setError('');
-        setStatus('Subscribing to live Deriv ticks…');
-        let active = true;
-        let reqId = Date.now();
-        const sub = api.onMessage().subscribe((message: any) => {
-            const data = message?.data ?? message;
-            if (!active) return;
-            if (data?.error && data?.req_id === reqId) {
-                setError(data.error.message || 'Deriv tick subscription failed.');
-                setStatus('Subscription error');
-                setIsLive(false);
-                return;
-            }
-            if (data?.req_id === reqId && data?.subscription?.id !== undefined) {
-                subscriptionId.current = data.subscription.id;
-            }
-            const tick = data?.tick;
-            if (!tick || tick.symbol !== symbol || !Number.isFinite(Number(tick.quote))) return;
-            if (data?.subscription?.id !== undefined) subscriptionId.current = data.subscription.id;
-            const quote = Number(tick.quote);
-            const digit = getLastDigit(quote, Number(tick.pip_size));
-            // Keep one continuous Deriv subscription. The selected analysis window must not
-            // restart the stream or reset the incoming tick counter.
-            setTicks(previous => [...previous.slice(-999), { quote, digit, epoch: Number(tick.epoch) || Date.now() / 1000 }]);
-            setTickTotal(previous => previous + 1);
-            setIsLive(true);
-            setStatus('LIVE · receiving Deriv ticks');
+        setStatus('Reading the existing Deriv chart tick stream…');
+        setIsLive(false);
+
+        // Seed from the shared buffer populated by the already-running SmartChart
+        // subscription, then follow that exact stream. No ticks request is sent here.
+        const marketPipSize = markets.find(item => item.symbol === symbol)?.pip_size;
+        const toPoint = (tick: { quote: number; epoch: number; pip_size?: number }): TickPoint => ({
+            quote: tick.quote,
+            digit: getLastDigit(tick.quote, Number(tick.pip_size || marketPipSize)),
+            epoch: tick.epoch,
         });
-        api.send({ ticks: symbol, subscribe: 1, req_id: reqId });
-        return () => {
-            active = false;
-            sub.unsubscribe();
-            if (subscriptionId.current !== undefined) {
-                try { api.send({ forget: subscriptionId.current }); } catch { /* connection may close during cleanup */ }
-                subscriptionId.current = undefined;
-            }
-        };
-    }, [connectionStatus, symbol]);
+        const existing = getExistingDerivTicks(symbol);
+        setTicks(existing.slice(-1000).map(toPoint));
+        if (existing.length) {
+            setIsLive(true);
+            setStatus('LIVE · using the existing Deriv chart stream');
+        }
+
+        const unsubscribe = subscribeToExistingDerivTicks(symbol, tick => {
+            setTicks(previous => [...previous.slice(-999), toPoint(tick)]);
+            setIsLive(true);
+            setStatus('LIVE · using the existing Deriv chart stream');
+        });
+        return () => unsubscribe();
+    }, [connectionStatus, symbol, markets]);
 
     const analysisTicks = useMemo(() => ticks.slice(-limit), [ticks, limit]);
     const counts = useMemo(() => Array.from({ length: 10 }, (_, digit) => analysisTicks.filter(t => t.digit === digit).length), [analysisTicks]);
@@ -154,23 +137,23 @@ const Matches = observer(() => {
                     <h3>{selectedName}</h3>
                     <strong className='matches-page__quote'>{analysisTicks.length ? analysisTicks[analysisTicks.length - 1].quote : '—'}</strong>
                     <p>Latest last digit: <b>{analysisTicks.length ? analysisTicks[analysisTicks.length - 1].digit : '—'}</b></p>
-                    <p>Live ticks received: <b>{analysisTicks.length} / {limit} (total received: {tickTotal})</b></p>
+                    <p>Ticks in shared stream: <b>{analysisTicks.length} / {limit}</b></p>
                 </article>
             </div>
             <article className='matches-page__panel matches-page__distribution'>
-                <div className='matches-page__section-heading'><h3>Digit frequency</h3><span>{analysisTicks.length} selected · {tickTotal} total received</span></div>
+                <div className='matches-page__section-heading'><h3>Digit frequency</h3><span>{analysisTicks.length} ticks from the existing stream</span></div>
                 <div className='matches-page__digits'>
                     {counts.map((count, digit) => <div className='matches-page__digit' key={digit}><b>{digit}</b><div className='matches-page__bar'><span style={{ height: (ticks.length ? Math.max(3, count / ticks.length * 100) : 0) + '%' }} /></div><small>{count}</small></div>)}
                 </div>
             </article>
             <article className='matches-page__panel'>
-                <div className='matches-page__section-heading'><h3>Recent Deriv ticks</h3><span>Newest first · continuous Deriv stream</span></div>
+                <div className='matches-page__section-heading'><h3>Recent Deriv ticks</h3><span>Newest first · existing Deriv chart stream</span></div>
                 <div className='matches-page__history'>
                     {[...analysisTicks].reverse().slice(0, 20).map((tick, index) => <div key={tick.epoch + '-' + index}><span>{new Date(tick.epoch * 1000).toLocaleTimeString()}</span><b>{tick.quote}</b><strong>{tick.digit}</strong></div>)}
-                    {!ticks.length && <p>Waiting for live ticks from Deriv…</p>}
+                    {!ticks.length && <p>Waiting for the existing Deriv chart stream for this market. Open the chart or select its active market.</p>}
                 </div>
             </article>
-            <p className='matches-page__notice'>This is a frequency-based research signal, not a reliable forecast. Digit frequencies do not guarantee the next tick. No trades are placed automatically.</p>
+            <p className='matches-page__notice'>This reads the existing SmartChart Deriv tick stream only. Matches does not start a second tick subscription or reset the Deriv stream. Frequency is research context, not a guaranteed forecast. No trades are placed automatically.</p>
         </section>
     );
 });
