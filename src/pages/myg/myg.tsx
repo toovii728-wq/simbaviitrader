@@ -443,7 +443,7 @@ const Myg = observer(() => {
             martingaleStepRef.current = 0;
         }
         setRunning(true);
-        addLog(`MYG started · ${mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ' · Martingale x2 ON' : ''}`);
+        addLog(`MYG started · ${tradeMode === 'over-under' ? 'Over / Under: repeat pairs, wait for a fresh entry trigger after every settled pair' : mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ' · Martingale x2 ON' : ''}`);
         try {
             do {
                 const total = await runPair();
@@ -453,7 +453,7 @@ const Myg = observer(() => {
                     addLog('Take-profit / stop-loss limit reached. MYG stopped.');
                     break;
                 }
-            } while (runningRef.current && mode === 'loop');
+            } while (runningRef.current && (mode === 'loop' || tradeMode === 'over-under'));
         } catch (error) {
             addLog(error instanceof Error ? error.message : 'MYG stopped because of a Deriv error.');
         } finally {
