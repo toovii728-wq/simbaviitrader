@@ -99,7 +99,7 @@ const Myg = observer(() => {
     const [symbolsError, setSymbolsError] = useState('');
     const [market, setMarket] = useState('R_100');
     const [stake, setStake] = useState('1');
-    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout'>('ticks');
+    const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout' | 'over-under'>('ticks');
     const [barrierOffset, setBarrierOffset] = useState('1');
     const [higherDuration, setHigherDuration] = useState('5');
     const [lowerDuration, setLowerDuration] = useState('2');
@@ -109,6 +109,9 @@ const Myg = observer(() => {
     const [lowPayoutDuration, setLowPayoutDuration] = useState('5');
     const [highPayoutMult, setHighPayoutMult] = useState('2.8');
     const [lowPayoutMult, setLowPayoutMult] = useState('2.8');
+    const [overNumber, setOverNumber] = useState('5');
+    const [underNumber, setUnderNumber] = useState('3');
+    const [overUnderDuration, setOverUnderDuration] = useState('5');
     const [highPred, setHighPred] = useState('1');
     const [lowPred, setLowPred] = useState('1');
     const [highPredType, setHighPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKHIGH');
@@ -215,6 +218,14 @@ const Myg = observer(() => {
             if (!Number.isInteger(highTick) || highTick < 1 || highTick > DURATION_TICKS) throw new Error('High Tick prediction must be between 1 and 5.');
             if (!Number.isInteger(lowTick) || lowTick < 1 || lowTick > DURATION_TICKS) throw new Error('Low Tick prediction must be between 1 and 5.');
         }
+        const overDigit = Number(overNumber);
+        const underDigit = Number(underNumber);
+        const overUnderTicks = Number(overUnderDuration);
+        if (tradeMode === 'over-under') {
+            if (!Number.isInteger(overDigit) || overDigit < 0 || overDigit > 8) throw new Error('OVER number must be a whole digit from 0 to 8.');
+            if (!Number.isInteger(underDigit) || underDigit < 1 || underDigit > 9) throw new Error('UNDER number must be a whole digit from 1 to 9.');
+            if (!Number.isInteger(overUnderTicks) || overUnderTicks < 1) throw new Error('Over / Under duration must be at least 1 tick.');
+        }
         const offset = Number(barrierOffset);
         const higherTicks = Number(higherDuration);
         const lowerTicks = Number(lowerDuration);
@@ -259,6 +270,12 @@ const Myg = observer(() => {
                 targetPayoutMult: leg.payoutMult,
             }));
             addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks, payout target ×${highMult} · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks, payout target ×${lowMult}`);
+        } else if (tradeMode === 'over-under') {
+            proposalRequests = [
+                { contractType: 'DIGITOVER', label: `OVER ${overDigit}`, duration: overUnderTicks, barrier: String(overDigit) },
+                { contractType: 'DIGITUNDER', label: `UNDER ${underDigit}`, duration: overUnderTicks, barrier: String(underDigit) },
+            ];
+            addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks`);
         } else if (tradeMode === 'higher-lower') {
             // Deriv expects a signed relative barrier for these short-duration contracts.
             // HIGHER wins above its target, so place its target below entry (-offset).
@@ -395,7 +412,7 @@ const Myg = observer(() => {
             <div className='myg__stats'>
                 <div><span>Pairs</span><strong>{pairs}</strong></div>
                 <div><span>Session P/L</span><strong className={pnl >= 0 ? 'myg__positive' : 'myg__negative'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} {client.currency || ''}</strong></div>
-                <div><span>Trading mode</span><strong>{tradeMode === 'ticks' ? 'High / Low Tick' : 'Higher / Lower'}</strong></div>
+                <div><span>Trading mode</span><strong>{tradeMode === 'ticks' ? 'High / Low Tick' : tradeMode === 'over-under' ? 'Over / Under' : tradeMode === 'high-payout' ? 'High Payout Pair' : 'Higher / Lower'}</strong></div>
             </div>
 
             <div className='myg__settings'>
@@ -412,12 +429,24 @@ const Myg = observer(() => {
                     <input type='number' min='0.01' step='0.01' value={stake} onChange={event => setStake(event.target.value)} disabled={running} />
                 </label>
                 <label>Trading mode
-                    <select value={tradeMode} onChange={event => setTradeMode(event.target.value as 'ticks' | 'higher-lower')} disabled={running}>
+                    <select value={tradeMode} onChange={event => setTradeMode(event.target.value as 'ticks' | 'higher-lower' | 'high-payout' | 'over-under')} disabled={running}>
                         <option value='ticks'>High Tick / Low Tick</option>
                         <option value='higher-lower'>Higher / Lower (barrier)</option>
                         <option value='high-payout'>High Payout Pair</option>
+                        <option value='over-under'>Over / Under Pair</option>
                     </select>
                 </label>
+                {tradeMode === 'over-under' && <>
+                    <label>OVER number (0–8)
+                        <input type='number' min='0' max='8' step='1' value={overNumber} onChange={event => setOverNumber(event.target.value)} disabled={running} />
+                    </label>
+                    <label>UNDER number (1–9)
+                        <input type='number' min='1' max='9' step='1' value={underNumber} onChange={event => setUnderNumber(event.target.value)} disabled={running} />
+                    </label>
+                    <label>Duration (ticks)
+                        <input type='number' min='1' step='1' value={overUnderDuration} onChange={event => setOverUnderDuration(event.target.value)} disabled={running} />
+                    </label>
+                </>}
                 {tradeMode === 'higher-lower' && <>
                     <label>Barrier offset (price units)
                         <input type='number' min='0.0001' step='0.0001' value={barrierOffset} onChange={event => setBarrierOffset(event.target.value)} disabled={running} />
@@ -494,7 +523,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG places two real Deriv contracts per pair using the existing Deriv connection. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG places two real Deriv contracts per pair using the existing Deriv connection. Over / Under Pair sends DIGITOVER and DIGITUNDER proposals together using your two selected digits and shared duration. High Payout Pair uses stake basis because the current Deriv API accepts only stake. The multiplier is treated as a minimum quoted payout-to-stake target; MYG checks Deriv's returned payout before buying. Deriv sets the payout; the target is not guaranteed. A requested payout multiplier is a target, not a guaranteed return. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
