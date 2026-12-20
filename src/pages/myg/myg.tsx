@@ -279,7 +279,7 @@ const Myg = observer(() => {
         const triggerOne = Number(entryTriggerOne);
         const triggerTwo = Number(entryTriggerTwo);
         if (tradeMode === 'over-under') {
-            if (!Number.isInteger(triggerOne) || triggerOne < 0 || triggerOne > 9 || !Number.isInteger(triggerTwo) || triggerTwo < 0 || triggerTwo > 9 || triggerOne === triggerTwo) throw new Error('Choose two different entry trigger digits from 0 to 9.');
+            if (!Number.isInteger(triggerOne) || triggerOne < 0 || triggerOne > 9 || !Number.isInteger(triggerTwo) || triggerTwo < 0 || triggerTwo > 9) throw new Error('Choose entry trigger digits from 0 to 9.');
             if (!Number.isInteger(overDigit) || overDigit < 0 || overDigit > 8) throw new Error('OVER number must be a whole digit from 0 to 8.');
             if (!Number.isInteger(underDigit) || underDigit < 1 || underDigit > 9) throw new Error('UNDER number must be a whole digit from 1 to 9.');
             if (!Number.isInteger(overUnderTicks) || overUnderTicks < 1) throw new Error('Over / Under duration must be at least 1 tick.');
