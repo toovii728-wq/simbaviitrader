@@ -118,8 +118,9 @@ const LiveAnalysis = observer(() => {
             <div className='live-analysis__digits'>
                 {percentages.map((percentage, digit) => {
                     const highest = percentage === Math.max(...percentages) && sample.length > 0;
-                    return <div className={'live-analysis__digit' + (highest ? ' is-highest' : '')} key={digit}>
-                        <b>{digit}</b><span>{percentage.toFixed(1)}%</span>{highest && <i className='live-analysis__pointer' />}
+                    const isLastDigit = last?.digit === digit;
+                    return <div className={'live-analysis__digit' + (highest ? ' is-highest' : '') + (isLastDigit ? ' is-last-digit' : '')} key={digit}>
+                        <b>{digit}</b><span>{percentage.toFixed(1)}%</span>{isLastDigit && <i className='live-analysis__pointer' />}
                     </div>;
                 })}
             </div>
