@@ -14,14 +14,15 @@ export const tabs_title: TTabsTitle = Object.freeze({
 export const DBOT_TABS: TDashboardTabIndex = Object.freeze({
     DASHBOARD: 0,
     BOT_BUILDER: 1,
-    MYG: 2,
-    MATCHES: 3,
-    CHART: 4,
-    TUTORIAL: 5,
+    LIVE_ANALYSIS: 2,
+    MYG: 3,
+    MATCHES: 4,
+    CHART: 5,
+    TUTORIAL: 6,
 });
 
 export const MAX_STRATEGIES = 10;
 
-export const TAB_IDS = ['id-dbot-dashboard', 'id-bot-builder', 'id-myg', 'id-matches', 'id-charts', 'id-tutorials'];
+export const TAB_IDS = ['id-dbot-dashboard', 'id-bot-builder', 'id-live-analysis', 'id-myg', 'id-matches', 'id-charts', 'id-tutorials'];
 
 export const DEBOUNCE_INTERVAL_TIME = 500;
