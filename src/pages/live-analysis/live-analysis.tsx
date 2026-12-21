@@ -58,14 +58,10 @@ const LiveAnalysis = observer(() => {
 
     useEffect(() => {
         if (connectionStatus !== CONNECTION_STATUS.OPENED || !symbol) return;
-        setStatus('Loading Deriv tick history…');
+        setStatus('Connecting to Deriv live ticks…');
         setIsLive(false);
+        setTicks([]);
         const pipSize = markets.find(item => item.symbol === symbol)?.pip_size;
-        const toPoint = (tick: { quote: number; epoch: number; pip_size?: number }): TickPoint => ({
-            quote: tick.quote,
-            digit: getLastDigit(tick.quote, Number(tick.pip_size || pipSize)),
-            epoch: tick.epoch,
-        });
         const api = api_base.api;
         if (!api) {
             setStatus('Deriv WebSocket is not available');
@@ -74,44 +70,63 @@ const LiveAnalysis = observer(() => {
 
         let disposed = false;
         let subscriptionId: string | undefined;
-        const onMessageSubscription = api.onMessage().subscribe(({ data }: { data: any }) => {
-            if (disposed || !subscriptionId || data?.subscription?.id !== subscriptionId || !data?.tick) return;
-            const tick = data.tick;
-            setTicks(previous => [...previous.slice(-999), toPoint({
-                quote: Number(tick.quote), epoch: Number(tick.epoch), pip_size: Number(tick.pip_size || pipSize),
-            })]);
-            setIsLive(true);
-            setStatus('LIVE · Deriv WebSocket');
+        const requestId = Date.now();
+        const toPoint = (tick: { quote: number; epoch: number; pip_size?: number }): TickPoint => ({
+            quote: Number(tick.quote),
+            digit: getLastDigit(Number(tick.quote), Number(tick.pip_size || pipSize || 2)),
+            epoch: Number(tick.epoch),
         });
 
-        // Request the latest 1,000 historical ticks and subscribe on the app's
-        // existing authenticated Deriv WebSocket connection (api_base.api).
-        // This is independent of SmartChart and does not create another socket.
-        api.send({ ticks_history: symbol, count: 1000, end: 'latest', style: 'ticks', subscribe: 1 })
-            .then((response: any) => {
-                if (disposed) {
-                    const id = response?.subscription?.id;
-                    if (id) api.send({ forget: id });
-                    return;
+        const onMessageSubscription = api.onMessage().subscribe((message: any) => {
+            const data = message?.data ?? message;
+            if (disposed || !data || data.error) {
+                if (!disposed && data?.error && data?.req_id === requestId) {
+                    setIsLive(false);
+                    setStatus(data.error.message || 'Deriv tick request failed');
                 }
-                if (response?.error) throw new Error(response.error.message || 'Deriv tick request failed');
-                subscriptionId = response?.subscription?.id;
-                const history = response?.history;
-                if (Array.isArray(history?.prices) && Array.isArray(history?.times)) {
+                return;
+            }
+
+            // The initial ticks_history response seeds the rolling sample.
+            if (data.req_id === requestId && data.history) {
+                const history = data.history;
+                if (Array.isArray(history.prices) && Array.isArray(history.times)) {
                     const points = history.prices.map((quote: number, index: number) => toPoint({
-                        quote: Number(quote), epoch: Number(history.times[index]), pip_size: pipSize,
+                        quote,
+                        epoch: Number(history.times[index]),
+                        pip_size: pipSize,
                     }));
                     setTicks(points.slice(-1000));
                 }
+                subscriptionId = data.subscription?.id;
                 setIsLive(Boolean(subscriptionId));
-                setStatus(subscriptionId ? 'LIVE · Deriv WebSocket' : 'Deriv history loaded; live subscription unavailable');
-            })
-            .catch((requestError: any) => {
-                if (!disposed) {
-                    setIsLive(false);
-                    setStatus(requestError?.message || 'Could not load Deriv ticks');
-                }
-            });
+                setStatus(subscriptionId ? 'LIVE · Deriv WebSocket' : 'History loaded · waiting for live subscription');
+                return;
+            }
+
+            // Continue updating from the same Deriv subscription; do not wait for
+            // chart activity or reset the sample when new ticks arrive.
+            if (data.tick && subscriptionId && data.subscription?.id === subscriptionId) {
+                setTicks(previous => [...previous.slice(-999), toPoint({
+                    quote: Number(data.tick.quote),
+                    epoch: Number(data.tick.epoch),
+                    pip_size: Number(data.tick.pip_size || pipSize),
+                })]);
+                setIsLive(true);
+                setStatus('LIVE · Deriv WebSocket');
+            }
+        });
+
+        // Use the already-authenticated app WebSocket directly. No SmartChart
+        // transport, chart mirror, or second WebSocket connection is involved.
+        api.send({
+            ticks_history: symbol,
+            count: 1000,
+            end: 'latest',
+            style: 'ticks',
+            subscribe: 1,
+            req_id: requestId,
+        });
 
         return () => {
             disposed = true;
@@ -119,7 +134,6 @@ const LiveAnalysis = observer(() => {
             if (subscriptionId) api.send({ forget: subscriptionId });
         };
     }, [connectionStatus, symbol, markets]);
-
     const sample = useMemo(() => ticks.slice(-limit), [ticks, limit]);
     const counts = useMemo(() => Array.from({ length: 10 }, (_, digit) => sample.filter(tick => tick.digit === digit).length), [sample]);
     const percentages = counts.map(count => sample.length ? count / sample.length * 100 : 0);
