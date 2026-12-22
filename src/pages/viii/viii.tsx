@@ -133,7 +133,7 @@ const Viii = observer(() => {
             addLog('Requesting ' + side.toUpperCase() + ' ' + barrier + ' · stake $' + amount.toFixed(2));
             const proposalResponse = await sendRequest({
                 proposal: 1, amount, basis: 'stake', contract_type: contractType,
-                currency: 'USD', duration: 1, duration_unit: 't', symbol, barrier,
+                currency: 'USD', duration: 1, duration_unit: 't', symbol, underlying_symbol: symbol, barrier,
             });
             const proposalId = proposalResponse?.proposal?.id;
             if (!proposalId) throw new Error('Deriv did not return a proposal ID');
