@@ -41,6 +41,7 @@ import { useDevice } from '@deriv-com/ui';
 import RunPanel from '../../components/run-panel';
 import Myg from '../myg/myg';
 import Matches from '../matches/matches';
+import Viii from '../viii/viii';
 import LiveAnalysis from '../live-analysis/live-analysis';
 import ChartModal from '../chart/chart-modal';
 import Dashboard from '../dashboard';
@@ -81,7 +82,7 @@ const AppWrapper = observer(() => {
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
     const init_render = React.useRef(true);
-    const hash = ['dashboard', 'bot_builder', 'live_analysis', 'myg', 'matches', 'chart', 'tutorial'];
+    const hash = ['dashboard', 'bot_builder', 'live_analysis', 'myg', 'matches', 'viii', 'chart', 'tutorial'];
     const { isDesktop } = useDevice();
     const location = useLocation();
     const navigate = useNavigate();
@@ -425,6 +426,9 @@ const AppWrapper = observer(() => {
                                 id='id-matches'
                             >
                                 <Matches />
+                            </div>
+                            <div label={<span>VIii</span>} id='id-viii'>
+                                <Viii />
                             </div>
                             <div
                                 label={
