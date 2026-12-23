@@ -140,11 +140,11 @@ const Differs = () => {
         return profit;
     };
 
-    const waitForBestDigit = async (market: Market, seedDigits: number[], pipSize: number): Promise<Signal> => {
+    const waitForBestDigit = async (market: Market, seedDigits: number[], seedPrices: number[], pipSize: number): Promise<Signal> => {
         const api = api_base.api;
         if (!api || api.connection?.readyState !== 1) throw new Error('Deriv connection lost during live scan.');
         const recent = seedDigits.slice(-1000);
-        const prices: number[] = [];
+        const prices: number[] = seedPrices.slice(-30);
         let subscriptionId: string | number | undefined;
         let result: Signal | null = null;
         await new Promise<void>((resolve, reject) => {
@@ -257,7 +257,7 @@ const Differs = () => {
                 setSelectedPercentage(eligible.percentage);
                 log('TOP ELIGIBLE DIGIT · ' + market.symbol + ' · digit ' + eligible.digit + ' at ' + eligible.percentage.toFixed(2) + '% (highest digit at or above 11.5%). Waiting for that digit to be touched.');
                 setStatus('Waiting for selected digit');
-                const signal = await waitForBestDigit(market, historyDigits, Number.isFinite(pip) ? pip : 2);
+                const signal = await waitForBestDigit(market, historyDigits, historyPrices, Number.isFinite(pip) ? pip : 2);
                 if (!runningRef.current) break;
                 log('DIGIT TOUCHED · ' + market.symbol + ' · DIGITDIFF ' + signal.digit + ' · ' + signal.percentage.toFixed(2) + '% · entry now.');
                 setStatus('DIGITDIFF trade in progress');
