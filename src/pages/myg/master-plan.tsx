@@ -164,11 +164,20 @@ const MasterPlan: React.FC = () => {
     const trade = async (market: Market, setup: Setup, barrier: number, amount: number): Promise<number> => {
         if (!client.currency) throw new Error('Deriv account currency is unavailable.');
         const contractType = setup === 'OVER' ? 'DIGITOVER' : 'DIGITUNDER';
-        const proposal = await request({
-            proposal: 1, amount, basis: 'stake', contract_type: contractType,
-            currency: client.currency, duration: Number(duration), duration_unit: 't',
-            barrier: String(barrier), underlying_symbol: market.symbol
-        });
+        let proposal: any;
+        try {
+            proposal = await request({
+                proposal: 1, amount, basis: 'stake', contract_type: contractType,
+                currency: client.currency, duration: Number(duration), duration_unit: 't',
+                barrier: String(barrier), underlying_symbol: market.symbol
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/not offered for this duration|duration/i.test(message)) {
+                throw new Error(market.symbol + ' does not offer ' + contractType + ' for ' + duration + ' tick(s). Choose another duration or skip this market. Deriv validates each market/contract combination.');
+            }
+            throw error;
+        }
         const p = proposal?.proposal;
         if (!p?.id || !Number.isFinite(Number(p.ask_price)) || Number(p.ask_price) <= 0) {
             throw new Error('Deriv did not return a valid ' + contractType + ' proposal for ' + market.symbol + '.');
@@ -192,7 +201,7 @@ const MasterPlan: React.FC = () => {
         if (!(base > 0) || !Number.isFinite(base)) { log('Enter a valid stake.'); return; }
         if (!(mult > 1) || !Number.isFinite(mult)) { log('Martingale multiplier must be greater than 1.'); return; }
         if (!Number.isInteger(steps) || steps < 1 || steps > 20) { log('Maximum Martingale steps must be 1–20.'); return; }
-        if (!Number.isInteger(ticks) || ticks < 1 || ticks > 10) { log('Contract duration must be 1–10 ticks.'); return; }
+        if (!Number.isInteger(ticks) || ticks < 1 || ticks > 10000) { log('Enter a whole-number contract duration of at least 1 tick.'); return; }
         let available = markets;
         try { if (!available.length) available = await loadMarkets(); } catch (e) { log(e instanceof Error ? e.message : String(e)); return; }
         if (!available.length) { log('No supported Volatility / Jump markets were returned by Deriv.'); return; }
@@ -269,7 +278,7 @@ const MasterPlan: React.FC = () => {
         <div className="myg__masterplan-stats"><div><small>Status</small><strong>{status}</strong></div><div><small>Current market</small><strong>{currentMarket || '—'}</strong></div><div><small>Session P/L</small><strong className={sessionPnl >= 0 ? 'myg__positive' : 'myg__negative'}>{sessionPnl >= 0 ? '+' : ''}{sessionPnl.toFixed(2)} {client.currency || ''}</strong></div></div>
         <div className="myg__masterplan-grid">
             <label>Stake<input type="number" min="0.01" step="0.01" value={stake} onChange={e => setStake(e.target.value)} disabled={running}/></label>
-            <label>Contract duration (ticks)<input type="number" min="1" max="10" step="1" value={duration} onChange={e => setDuration(e.target.value)} disabled={running}/></label>
+            <label>Contract duration (ticks)<input type="number" min="1" step="1" value={duration} onChange={e => setDuration(e.target.value)} disabled={running}/></label>
             <label>Martingale multiplier (you set)<input type="number" min="1.01" step="0.01" value={martingale} onChange={e => setMartingale(e.target.value)} disabled={running}/></label>
             <label>Maximum Martingale steps<input type="number" min="1" max="20" step="1" value={maxSteps} onChange={e => setMaxSteps(e.target.value)} disabled={running}/></label>
             <label>Take profit<input type="number" min="0" step="0.01" value={takeProfit} onChange={e => setTakeProfit(e.target.value)} disabled={running}/></label>
