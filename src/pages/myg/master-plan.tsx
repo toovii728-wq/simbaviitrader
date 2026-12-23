@@ -88,7 +88,7 @@ const MasterPlan: React.FC = () => {
             symbol: String(x.underlying_symbol || x.symbol || ''),
             name: String(x.display_name || x.symbol_display_name || x.underlying_symbol_display_name || x.symbol || '')
         })).filter((x: Market) => x.symbol);
-        const unique = Array.from(new Map(found.map((x: Market) => [x.symbol, x])).values()) as Market[];
+        const unique = Array.from(new Map<string, Market>(found.map((x: Market) => [x.symbol, x] as [string, Market])).values());
         setMarkets(unique);
         log('Loaded ' + unique.length + ' Volatility / Jump markets from Deriv.');
         return unique;
@@ -106,7 +106,7 @@ const MasterPlan: React.FC = () => {
         }
     };
 
-    const waitForPattern = async (market: Market, setup: Setup, seed: number[]): Promise<void> => {
+    const waitForPattern = async (market: Market, setup: Setup, seed: number[], historyPipSize: number): Promise<void> => {
         const api = api_base.api;
         if (!api || api.connection?.readyState !== 1) throw new Error('Deriv connection lost during scan.');
         const recent = seed.slice(-1000);
@@ -126,7 +126,7 @@ const MasterPlan: React.FC = () => {
                 }
                 const tick = data?.tick;
                 if (!tick || tick.symbol !== market.symbol) return;
-                const digit = getDigit(tick.quote, tick.pip_size);
+                const digit = getDigit(tick.quote, tick.pip_size ?? historyPipSize);
                 if (digit === null) return;
                 recent.push(digit);
                 if (recent.length > 1000) recent.shift();
@@ -211,7 +211,7 @@ const MasterPlan: React.FC = () => {
                 if (!setup) { log('NO SETUP · ' + market.symbol + ' · Over2 group ' + overPct.toFixed(1) + '% · Under7 group ' + underPct.toFixed(1) + '%'); continue; }
                 log('ELIGIBLE · ' + market.symbol + ' · ' + (setup === 'OVER' ? 'digits 3–9 = ' + overPct.toFixed(1) + '%' : 'digits 1–6 = ' + underPct.toFixed(1) + '%') + ' · waiting for four consecutive trigger digits.');
                 setStatus('Waiting for 4-digit trigger');
-                try { await waitForPattern(market, setup, digits); }
+                try { await waitForPattern(market, setup, digits, Number(pip) || 2); }
                 catch (e) { if (!runningRef.current) break; throw e; }
                 if (!runningRef.current) break;
                 const firstBarrier = setup === 'OVER' ? 2 : 7;
