@@ -106,11 +106,14 @@ const MasterPlan: React.FC = () => {
         }
     };
 
-    const waitForPattern = async (market: Market, setup: Setup, seed: number[], historyPipSize: number): Promise<void> => {
+    const waitForPattern = async (market: Market, seed: number[], historyPipSize: number): Promise<Setup> => {
         const api = api_base.api;
         if (!api || api.connection?.readyState !== 1) throw new Error('Deriv connection lost during scan.');
+        // Keep the 1,000 historical digits as context only. No percentage threshold is used.
         const recent = seed.slice(-1000);
-        let streak = 0;
+        let overStreak = 0;
+        let underStreak = 0;
+        let detected: Setup | null = null;
         let subId: string | number | undefined;
         await new Promise<void>((resolve, reject) => {
             const req_id = ++masterReqId;
@@ -136,12 +139,15 @@ const MasterPlan: React.FC = () => {
                 if (digit === null) return;
                 recent.push(digit);
                 if (recent.length > 1000) recent.shift();
-                const count = recent.filter(d => setup === 'OVER' ? d >= 3 : d <= 6).length;
-                const pct = count / recent.length * 100;
-                const eligible = recent.length === 1000 && pct >= 74;
-                const trigger = setup === 'OVER' ? digit <= 2 : digit >= 7;
-                streak = trigger ? streak + 1 : 0;
-                if (eligible && streak >= 4 && !finished) {
+                overStreak = digit <= 2 ? overStreak + 1 : 0;
+                underStreak = digit >= 7 ? underStreak + 1 : 0;
+                if (!finished && overStreak >= 4) {
+                    detected = 'OVER';
+                    finished = true;
+                    sub.unsubscribe();
+                    resolve();
+                } else if (!finished && underStreak >= 4) {
+                    detected = 'UNDER';
                     finished = true;
                     sub.unsubscribe();
                     resolve();
@@ -159,6 +165,8 @@ const MasterPlan: React.FC = () => {
             }, 250);
         });
         cleanupTickSub();
+        if (!detected) throw new Error('No digit pattern detected.');
+        return detected;
     };
 
     const trade = async (market: Market, setup: Setup, barrier: number, amount: number): Promise<number> => {
@@ -218,15 +226,10 @@ const MasterPlan: React.FC = () => {
                 const pip = hist?.pip_size ?? hist?.history?.pip_size ?? 2;
                 const digits = prices.map(price => getDigit(price, pip)).filter((d: number | null): d is number => d !== null);
                 if (digits.length < 1000) { log('SKIP · ' + market.symbol + ' · Deriv returned only ' + digits.length + ' historical ticks.'); continue; }
-                let setup: Setup | null = null;
-                const overPct = digits.filter(d => d >= 3).length / 1000 * 100;
-                const underPct = digits.filter(d => d <= 6).length / 1000 * 100;
-                if (overPct >= 74) setup = 'OVER';
-                else if (underPct >= 74) setup = 'UNDER';
-                if (!setup) { log('NO SETUP · ' + market.symbol + ' · Over2 group ' + overPct.toFixed(1) + '% · Under7 group ' + underPct.toFixed(1) + '%'); continue; }
-                log('ELIGIBLE · ' + market.symbol + ' · ' + (setup === 'OVER' ? 'digits 3–9 = ' + overPct.toFixed(1) + '%' : 'digits 1–6 = ' + underPct.toFixed(1) + '%') + ' · waiting for four consecutive trigger digits.');
-                setStatus('Waiting for 4-digit trigger');
-                try { await waitForPattern(market, setup, digits, Number(pip) || 2); }
+                log('HISTORY READY · ' + market.symbol + ' · 1,000 ticks loaded for reference. No percentage filter.');
+                setStatus('Waiting for 4-digit pattern');
+                let setup: Setup;
+                try { setup = await waitForPattern(market, digits, Number(pip) || 2); }
                 catch (e) { if (!runningRef.current) break; throw e; }
                 if (!runningRef.current) break;
                 const firstBarrier = setup === 'OVER' ? 2 : 7;
@@ -284,7 +287,7 @@ const MasterPlan: React.FC = () => {
             <label>Take profit<input type="number" min="0" step="0.01" value={takeProfit} onChange={e => setTakeProfit(e.target.value)} disabled={running}/></label>
             <label>Stop loss<input type="number" min="0" step="0.01" value={stopLoss} onChange={e => setStopLoss(e.target.value)} disabled={running}/></label>
         </div>
-        <div className="myg__masterplan-rules"><strong>Strategy rules</strong><p>1,000-tick reference window · 74% eligibility threshold.</p><p><b>Over 2:</b> digits 3–9 ≥ 74%, then four consecutive digits 0–2; first trade Over 2, immediate same-market recovery Over 3.</p><p><b>Under 7:</b> digits 1–6 ≥ 74%, then four consecutive digits 7–9; first trade Under 7, immediate same-market recovery Under 6.</p><p>After recovery losses, your Martingale multiplier and step limit apply. A win ends trading on that market and scanning moves on. No strategy guarantees profit; test on demo first.</p></div>
+        <div className="myg__masterplan-rules"><strong>Strategy rules</strong><p>1,000 historical ticks are loaded for reference only. No percentage filter or threshold is used.</p><p><b>Over 2:</b> wait for four consecutive live digits 0–2, then trade Over 2; immediate same-market recovery Over 3.</p><p><b>Under 7:</b> wait for four consecutive live digits 7–9, then trade Under 7; immediate same-market recovery Under 6.</p><p>After recovery losses, your Martingale multiplier and step limit apply. A win ends trading on that market and scanning moves on. No strategy guarantees profit; test on demo first.</p></div>
         <div className="myg__actions"><button type="button" className="myg__start" onClick={() => void run()} disabled={running || !connected}>Start MasterPlan</button><button type="button" className="myg__stop" onClick={stop} disabled={!running}>Stop</button></div>
         <div className="myg__journal"><div className="myg__journal-title"><strong>MasterPlan Journal</strong><span>{logs.length} events · {markets.length} markets</span></div><div className="myg__journal-lines" aria-live="polite">{logs.length ? logs.map((line, i) => <div key={i}>{line}</div>) : <p>Scanner activity will appear here.</p>}</div></div>
     </section>;
