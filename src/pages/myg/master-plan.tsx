@@ -118,6 +118,12 @@ const MasterPlan: React.FC = () => {
             const sub = api.onMessage().subscribe((message: any) => {
                 const data = message?.data ?? message;
                 if (data?.error && data?.req_id === req_id) {
+                    // The main Deriv app may already own a live tick subscription for this symbol.
+                    // Keep listening to the shared WebSocket stream instead of failing or replacing it.
+                    if (data.error.code === 'AlreadySubscribed' || /already subscribed/i.test(data.error.message || '')) {
+                        log('REUSING EXISTING LIVE TICK STREAM · ' + market.symbol + '.');
+                        return;
+                    }
                     if (!finished) { finished = true; sub.unsubscribe(); reject(new Error(data.error.message || 'Tick subscription failed.')); }
                     return;
                 }
