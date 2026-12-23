@@ -5,6 +5,7 @@ import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observab
 import { useStore } from '@/hooks/useStore';
 import { useApiBase } from '@/hooks/useApiBase';
 import './myg.scss';
+import MasterPlan from './master-plan';
 
 type VolatilitySymbol = { symbol: string; display_name: string };
 let nextRequestId = 810000;
@@ -140,6 +141,7 @@ const waitForDigitTrigger = (symbol: string, triggerDigits: number[]): Promise<n
 const Myg = observer(() => {
     const { client } = useStore();
     const { connectionStatus, isAuthorized } = useApiBase();
+    const [activeMygTab, setActiveMygTab] = useState<'myg' | 'masterplan'>('myg');
     const [symbols, setSymbols] = useState<VolatilitySymbol[]>([]);
     const [symbolsLoading, setSymbolsLoading] = useState(false);
     const [symbolsError, setSymbolsError] = useState('');
@@ -532,6 +534,11 @@ const Myg = observer(() => {
                 </span>
             </header>
 
+            <nav className='myg__tabs' aria-label='MyG tools'>
+                <button type='button' className={activeMygTab === 'myg' ? 'myg__tab myg__tab--active' : 'myg__tab'} onClick={() => setActiveMygTab('myg')}>MyG</button>
+                <button type='button' className={activeMygTab === 'masterplan' ? 'myg__tab myg__tab--active' : 'myg__tab'} onClick={() => setActiveMygTab('masterplan')}>MasterPlan</button>
+            </nav>
+            {activeMygTab === 'masterplan' ? <MasterPlan /> : <>
             <div className='myg__stats'>
                 <div><span>Pairs</span><strong>{pairs}</strong></div>
                 <div><span>Session P/L</span><strong className={pnl >= 0 ? 'myg__positive' : 'myg__negative'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} {client.currency || ''}</strong></div>
@@ -667,6 +674,7 @@ const Myg = observer(() => {
                     {logs.length ? logs.map((line, index) => <div key={index}>{line}</div>) : <p>MYG activity will appear here.</p>}
                 </div>
             </div>
+            </>}
         </section>
     );
 });
