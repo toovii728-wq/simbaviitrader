@@ -95,51 +95,6 @@ const waitForContract = (contractId: number): Promise<any> =>
     });
 
 
-const waitForDigitTrigger = (symbol: string, triggerDigits: number[]): Promise<number> =>
-    new Promise((resolve, reject) => {
-        const api = api_base.api;
-        if (!api || api.connection?.readyState !== 1) {
-            reject(new Error('Deriv connection is not ready while waiting for the entry trigger.'));
-            return;
-        }
-        const req_id = ++nextRequestId;
-        let subscriptionId: string | number | undefined;
-        let settled = false;
-        const cleanup = () => {
-            subscription.unsubscribe();
-            if (subscriptionId !== undefined) {
-                try { api.send({ forget: subscriptionId }); } catch { /* connection may already be closed */ }
-            }
-        };
-        const finish = (digit: number) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            resolve(digit);
-        };
-        const subscription = api.onMessage().subscribe((message: any) => {
-            const data = message?.data ?? message;
-            if (data?.error && data?.req_id === req_id) {
-                if (settled) return;
-                settled = true;
-                cleanup();
-                reject(new Error(data.error.message || 'Could not subscribe to live ticks for the entry trigger.'));
-                return;
-            }
-            if (data?.req_id === req_id && data?.subscription?.id !== undefined) {
-                subscriptionId = data.subscription.id;
-            }
-            const tick = data?.tick;
-            if (!tick || tick.symbol !== symbol || !Number.isFinite(Number(tick.quote))) return;
-            if (data?.subscription?.id !== undefined) subscriptionId = data.subscription.id;
-            const pipSize = Number.isInteger(Number(tick.pip_size)) ? Number(tick.pip_size) : 2;
-            const quoteText = Number(tick.quote).toFixed(Math.max(0, Math.min(8, pipSize)));
-            const lastDigit = Number(quoteText.replace('.', '').slice(-1));
-            if (triggerDigits.includes(lastDigit)) finish(lastDigit);
-        });
-        api.send({ ticks: symbol, subscribe: 1, req_id });
-    });
-
 const Myg = observer(() => {
     const { client } = useStore();
     const { connectionStatus, isAuthorized } = useApiBase();
@@ -337,7 +292,7 @@ const Myg = observer(() => {
                 { contractType: 'DIGITOVER', label: `OVER ${overDigit}`, duration: overUnderTicks, barrier: String(overDigit) },
                 { contractType: 'DIGITUNDER', label: `UNDER ${underDigit}`, duration: overUnderTicks, barrier: String(underDigit) },
             ];
-            addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks · stake ${amount.toFixed(2)} per contract${martingaleEnabled ? ` · Martingale x${Number(martingaleMultiplier)} step ${martingaleStepRef.current}/${maxMartingaleSteps}` : ''}`);
+            addLog(`PAIR #${pairNumber} · ${market} · requesting OVER ${overDigit} and UNDER ${underDigit} together · ${overUnderTicks} ticks · stake ${amount.toFixed(2)} per contract${martingaleEnabled ? ` · independent side recovery enabled` : ''}`);
         } else if (tradeMode === 'alternating-hl') {
             const side = nextSideRef.current;
             const decimals = Math.min(6, Math.max(0, (barrierOffset.split('.')[1] || '').length || 2));
