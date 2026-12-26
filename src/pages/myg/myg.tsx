@@ -159,17 +159,13 @@ const Myg = observer(() => {
     const [lowPayoutOffset, setLowPayoutOffset] = useState('1.5');
     const [highPayoutDuration, setHighPayoutDuration] = useState('5');
     const [lowPayoutDuration, setLowPayoutDuration] = useState('5');
-    const [overNumber, setOverNumber] = useState('5');
-    const [underNumber, setUnderNumber] = useState('3');
+    const [overNumber, setOverNumber] = useState('3');
+    const [underNumber, setUnderNumber] = useState('6');
     const [overUnderDuration, setOverUnderDuration] = useState('5');
-    const [martingaleEnabled, setMartingaleEnabled] = useState(false);
+    const [martingaleEnabled, setMartingaleEnabled] = useState(true);
     const [maxMartingaleSteps, setMaxMartingaleSteps] = useState('5');
     const [martingaleMultiplier, setMartingaleMultiplier] = useState('2');
-    const martingaleStakeRef = useRef(0);
-    const martingaleStepRef = useRef(0);
     const nextSideRef = useRef<'HIGHER' | 'LOWER'>('HIGHER');
-    const [entryTriggerOne, setEntryTriggerOne] = useState('4');
-    const [entryTriggerTwo, setEntryTriggerTwo] = useState('5');
     const [highPred, setHighPred] = useState('1');
     const [lowPred, setLowPred] = useState('1');
     const [highPredType, setHighPredType] = useState<'TICKHIGH' | 'TICKLOW'>('TICKHIGH');
@@ -269,9 +265,7 @@ const Myg = observer(() => {
 
     const runPair = async () => {
         const baseAmount = Number(stake);
-        const amount = tradeMode === 'over-under' && martingaleEnabled
-            ? (martingaleStakeRef.current > 0 ? martingaleStakeRef.current : baseAmount)
-            : baseAmount;
+        const amount = baseAmount;
         const highTick = Number(highPred);
         const lowTick = Number(lowPred);
         if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid stake amount.');
@@ -282,10 +276,7 @@ const Myg = observer(() => {
         const overDigit = Number(overNumber);
         const underDigit = Number(underNumber);
         const overUnderTicks = Number(overUnderDuration);
-        const triggerOne = Number(entryTriggerOne);
-        const triggerTwo = Number(entryTriggerTwo);
         if (tradeMode === 'over-under') {
-            if (!Number.isInteger(triggerOne) || triggerOne < 0 || triggerOne > 9 || !Number.isInteger(triggerTwo) || triggerTwo < 0 || triggerTwo > 9) throw new Error('Choose entry trigger digits from 0 to 9.');
             if (!Number.isInteger(overDigit) || overDigit < 0 || overDigit > 8) throw new Error('OVER number must be a whole digit from 0 to 8.');
             if (!Number.isInteger(underDigit) || underDigit < 1 || underDigit > 9) throw new Error('UNDER number must be a whole digit from 1 to 9.');
             if (!Number.isInteger(overUnderTicks) || overUnderTicks < 1) throw new Error('Over / Under duration must be at least 1 tick.');
@@ -341,10 +332,7 @@ const Myg = observer(() => {
             }));
             addLog(`PAIR #${pairNumber} · ${market} · live entry ${entryPrice} · HIGHER barrier ${legs[0].barrier}, ${highDuration} ticks · LOWER barrier ${legs[1].barrier}, ${lowDuration} ticks · payout will use Deriv live quotes.`);
         } else if (tradeMode === 'over-under') {
-            addLog(`Waiting for live ${market} last digit to hit ${triggerOne} OR ${triggerTwo}. No contracts will be bought before a trigger.`);
-            const triggeredDigit = await waitForDigitTrigger(market, [triggerOne, triggerTwo]);
-            if (!runningRef.current) throw new Error('MYG stopped before the entry trigger.');
-            addLog(`ENTRY TRIGGER HIT · digit ${triggeredDigit} · submitting OVER and UNDER together now.`);
+            addLog(`FAST ENTRY · submitting OVER ${overDigit} and UNDER ${underDigit} together on ${market}.`);
             proposalRequests = [
                 { contractType: 'DIGITOVER', label: `OVER ${overDigit}`, duration: overUnderTicks, barrier: String(overDigit) },
                 { contractType: 'DIGITUNDER', label: `UNDER ${underDigit}`, duration: overUnderTicks, barrier: String(underDigit) },
@@ -486,10 +474,6 @@ const Myg = observer(() => {
         }
         runningRef.current = true;
         if (tradeMode === 'alternating-hl') nextSideRef.current = 'HIGHER';
-        if (tradeMode === 'over-under') {
-            martingaleStakeRef.current = Number(stake) || 0;
-            martingaleStepRef.current = 0;
-        }
         setRunning(true);
         addLog(`MYG started · ${tradeMode === 'over-under' ? 'Over / Under: repeat pairs, wait for a fresh entry trigger after every settled pair' : tradeMode === 'alternating-hl' ? 'Alternating HIGHER then LOWER, one contract at a time' : mode === 'loop' ? 'Repeat mode' : 'One pair'} · ${market}${tradeMode === 'over-under' && martingaleEnabled ? ` · Martingale x${Number(martingaleMultiplier)} ON` : ''}`);
         try {
@@ -582,18 +566,12 @@ const Myg = observer(() => {
                     <label>UNDER number (1–9)
                         <input type='number' min='1' max='9' step='1' value={underNumber} onChange={event => setUnderNumber(event.target.value)} disabled={running} />
                     </label>
-                    <label>Entry trigger digit 1 (0–9)
-                        <input type='number' min='0' max='9' step='1' value={entryTriggerOne} onChange={event => setEntryTriggerOne(event.target.value)} disabled={running} />
-                    </label>
-                    <label>Entry trigger digit 2 (0–9)
-                        <input type='number' min='0' max='9' step='1' value={entryTriggerTwo} onChange={event => setEntryTriggerTwo(event.target.value)} disabled={running} />
-                    </label>
                     <label>Duration (ticks)
                         <input type='number' min='1' step='1' value={overUnderDuration} onChange={event => setOverUnderDuration(event.target.value)} disabled={running} />
                     </label>
                     <label className='myg__martingale-toggle'>
                         <input type='checkbox' checked={martingaleEnabled} onChange={event => setMartingaleEnabled(event.target.checked)} disabled={running} />
-                        Martingale (multiply stake after a net losing pair)
+                        Martingale (recover each losing side separately)
                     </label>
                     {martingaleEnabled && <>
                     <label>Martingale multiplier (greater than 1; e.g. 2, 2.5, 3, 5)
