@@ -432,13 +432,11 @@ const Myg = observer(() => {
         });
 
         const results = await Promise.all(contractIds.map(contractId => waitForContract(contractId)));
-        const pairProfit = results.reduce((sum, contract) => sum + Number(contract.profit || 0), 0);
+        let pairProfit = results.reduce((sum, contract) => sum + Number(contract.profit || 0), 0);
         if (tradeMode === 'alternating-hl') {
             nextSideRef.current = nextSideRef.current === 'HIGHER' ? 'LOWER' : 'HIGHER';
             addLog(`NEXT SIDE · ${nextSideRef.current} will trade after this settled contract.`);
         }
-        pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
-        setPnl(pnlRef.current);
         results.forEach((contract, index) => {
             const profit = Number(contract.profit || 0);
             const entry = contract.entry_spot ?? contract.entry_tick ?? 'n/a';
@@ -446,23 +444,68 @@ const Myg = observer(() => {
             const actualBarrier = contract.barrier ?? proposalRequests[index].barrier ?? 'n/a';
             addLog(`${proposalRequests[index].label} ${contract.status?.toUpperCase() || 'SETTLED'} · barrier ${actualBarrier} · entry ${entry} · exit ${exit} · profit ${profit >= 0 ? '+' : ''}${profit.toFixed(2)} ${client.currency}`);
         });
-        addLog(`PAIR #${pairNumber} RESULT · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
-        if (tradeMode === 'over-under' && martingaleEnabled) {
-            if (pairProfit < 0) {
-                if (martingaleStepRef.current >= Number(maxMartingaleSteps)) {
-                    addLog(`MARTINGALE LIMIT REACHED · ${maxMartingaleSteps} recovery steps used. MYG stopped to prevent further stake escalation.`);
-                    runningRef.current = false;
-                } else {
-                    martingaleStakeRef.current = Number((amount * Number(martingaleMultiplier)).toFixed(2));
-                    martingaleStepRef.current += 1;
-                    addLog(`MARTINGALE x${Number(martingaleMultiplier)} · next pair stake per contract: ${martingaleStakeRef.current.toFixed(2)} ${client.currency} · step ${martingaleStepRef.current}/${maxMartingaleSteps}`);
+        if (tradeMode === 'over-under') {
+            const recoverLosingSide = async (index: number): Promise<number> => {
+                const initialProfit = Number(results[index].profit || 0);
+                if (initialProfit >= 0) return 0;
+                const request = proposalRequests[index];
+                if (!martingaleEnabled) {
+                    addLog(`${request.label} LOSS · Martingale is OFF; no recovery order sent.`);
+                    return 0;
                 }
-            } else {
-                martingaleStakeRef.current = baseAmount;
-                martingaleStepRef.current = 0;
-                addLog(`MARTINGALE RESET · pair result was not a net loss. Next pair returns to base stake ${baseAmount.toFixed(2)} ${client.currency}.`);
-            }
+                let recoveryProfit = 0;
+                for (let step = 1; step <= Number(maxMartingaleSteps); step += 1) {
+                    if (!runningRef.current) {
+                        addLog(`${request.label} recovery stopped by user.`);
+                        break;
+                    }
+                    const recoveryStake = Number((baseAmount * Math.pow(Number(martingaleMultiplier), step)).toFixed(2));
+                    addLog(`FAST RECOVERY ${step}/${maxMartingaleSteps} · ${request.label} ONLY · stake ${recoveryStake.toFixed(2)} ${client.currency}.`);
+                    const quote = await sendRequest({
+                        proposal: 1, amount: recoveryStake, subscribe: 1, basis: 'stake',
+                        contract_type: request.contractType, currency: client.currency,
+                        duration: request.duration, duration_unit: 't',
+                        barrier: request.barrier, underlying_symbol: market,
+                    });
+                    const proposalId = quote?.proposal?.id;
+                    const askPrice = Number(quote?.proposal?.ask_price);
+                    if (!proposalId || !Number.isFinite(askPrice) || askPrice <= 0) {
+                        const subscriptionId = quote?.subscription?.id;
+                        if (subscriptionId !== undefined) {
+                            try { api_base.api?.send({ forget: subscriptionId }); } catch { /* socket may close */ }
+                        }
+                        throw new Error(`Deriv returned an invalid ${request.label} recovery quote.`);
+                    }
+                    const bought = await sendRequest({ buy: proposalId, price: askPrice });
+                    const subscriptionId = quote?.subscription?.id;
+                    if (subscriptionId !== undefined) {
+                        try { api_base.api?.send({ forget: subscriptionId }); } catch { /* socket may close */ }
+                    }
+                    const recoveryContractId = Number(bought?.buy?.contract_id);
+                    if (!recoveryContractId) throw new Error(`Deriv did not return a ${request.label} recovery contract ID.`);
+                    addLog(`RECOVERY BOUGHT · ${request.label} ONLY · contract #${recoveryContractId} · stake ${askPrice.toFixed(2)} ${client.currency}.`);
+                    const settled = await waitForContract(recoveryContractId);
+                    recoveryProfit = Number(settled.profit || 0);
+                    pairProfit += recoveryProfit;
+                    addLog(`${request.label} RECOVERY ${settled.status?.toUpperCase() || 'SETTLED'} · profit ${recoveryProfit >= 0 ? '+' : ''}${recoveryProfit.toFixed(2)} ${client.currency}.`);
+                    if (recoveryProfit >= 0) {
+                        addLog(`${request.label} recovery won · this side returns to base stake on the next pair.`);
+                        break;
+                    }
+                }
+                if (recoveryProfit < 0 && runningRef.current) {
+                    addLog(`${request.label} MARTINGALE LIMIT REACHED · stopping MYG after ${maxMartingaleSteps} recovery attempts.`);
+                    runningRef.current = false;
+                }
+                return recoveryProfit;
+            };
+            await Promise.all(results.map((contract, index) =>
+                Number(contract.profit || 0) < 0 ? recoverLosingSide(index) : Promise.resolve(0)
+            ));
         }
+        pnlRef.current = Number((pnlRef.current + pairProfit).toFixed(2));
+        setPnl(pnlRef.current);
+        addLog(`PAIR #${pairNumber} INCLUDING RECOVERY · ${pairProfit >= 0 ? '+' : ''}${pairProfit.toFixed(2)} ${client.currency} · SESSION P/L ${pnlRef.current.toFixed(2)}`);
         return pnlRef.current;
     };
 
@@ -661,7 +704,7 @@ const Myg = observer(() => {
             </div>
 
             <div className='myg__notice'>
-                MYG uses the existing Deriv connection. Alternating Higher / Lower opens one contract at a time: HIGHER (configured duration) first, waits for settlement, then LOWER (configured duration), and repeats. It does not open both sides together in this mode. Other pair modes continue to place their configured contracts. Over / Under Pair waits for either of your two live last-digit entry triggers, then sends DIGITOVER and DIGITUNDER proposals together using your separate contract barriers and shared duration. Optional Over / Under Martingale uses your custom multiplier (greater than 1, up to 100) on the next pair's stake per contract after a net losing pair, resets to the base stake after a non-losing pair, and stops at the configured recovery-step limit. High Payout Pair requires matching HIGHER/LOWER durations (5–10 ticks), keeps HIGHER barrier below entry and LOWER barrier above entry, and waits for both Deriv quotes before sending both buy requests. These safeguards align the hedge but cannot guarantee that one leg wins or prevent both legs from losing. It buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
+                MYG uses the existing Deriv connection. Alternating Higher / Lower opens one contract at a time: HIGHER (configured duration) first, waits for settlement, then LOWER (configured duration), and repeats. It does not open both sides together in this mode. Other pair modes continue to place their configured contracts. Over / Under Pair immediately sends OVER 3 and UNDER 6 together (or your configured barriers), with no entry-trigger wait. If OVER loses, it repeats OVER only; if UNDER loses, it repeats UNDER only. Each losing side has its own independent Martingale recovery chain, using your multiplier and maximum attempts. The two recovery chains can run concurrently. High Payout Pair requires matching HIGHER/LOWER durations (5–10 ticks), keeps HIGHER barrier below entry and LOWER barrier above entry, and waits for both Deriv quotes before sending both buy requests. These safeguards align the hedge but cannot guarantee that one leg wins or prevent both legs from losing. It buys at Deriv's returned live ask price, using the actual payout quote. MYG no longer rejects a valid Deriv quote because of a locally configured minimum payout multiplier. Deriv may still reject a proposal or return no offer for an unavailable contract. Stop prevents the next pair; active contracts continue to settle. Test on a demo account first.
             </div>
 
             <div className='myg__journal'>
