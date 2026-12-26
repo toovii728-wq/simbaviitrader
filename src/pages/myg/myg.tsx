@@ -151,6 +151,8 @@ const Myg = observer(() => {
     const [stake, setStake] = useState('1');
     const [tradeMode, setTradeMode] = useState<'ticks' | 'higher-lower' | 'high-payout' | 'over-under' | 'alternating-hl'>('ticks');
     const [barrierOffset, setBarrierOffset] = useState('1');
+    const [higherBarrierOffset, setHigherBarrierOffset] = useState('0.6');
+    const [lowerBarrierOffset, setLowerBarrierOffset] = useState('0.6');
     const [higherDuration, setHigherDuration] = useState('5');
     const [lowerDuration, setLowerDuration] = useState('2');
     const [highPayoutOffset, setHighPayoutOffset] = useState('1.5');
@@ -294,6 +296,9 @@ const Myg = observer(() => {
         const higherTicks = Number(higherDuration);
         const lowerTicks = Number(lowerDuration);
         if (tradeMode === 'alternating-hl' && (!Number.isFinite(offset) || offset <= 0)) throw new Error('Barrier offset must be greater than zero.');
+        const higherRelativeOffset = Number(higherBarrierOffset);
+        const lowerRelativeOffset = Number(lowerBarrierOffset);
+        if (tradeMode === 'higher-lower' && (!Number.isFinite(higherRelativeOffset) || higherRelativeOffset <= 0 || !Number.isFinite(lowerRelativeOffset) || lowerRelativeOffset <= 0)) throw new Error('Higher and Lower barrier offsets must both be greater than zero.');
         if (tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') {
             if (!Number.isInteger(higherTicks) || higherTicks < 1) throw new Error('Higher duration must be at least 1 tick.');
             if (!Number.isInteger(lowerTicks) || lowerTicks < 1) throw new Error('Lower duration must be at least 1 tick.');
@@ -354,9 +359,12 @@ const Myg = observer(() => {
             proposalRequests = [{ contractType: side, label: side, duration, barrier }];
             addLog(`ALTERNATING TRADE #${pairNumber} · ${market} · ${side} · barrier ${barrier} · ${duration} ticks · stake ${amount.toFixed(2)} ${client.currency}`);
         } else if (tradeMode === 'higher-lower') {
-            // Fixed relative barriers requested for the simultaneous Higher/Lower pair.
-            const higherBarrier = '-0.01';
-            const lowerBarrier = '+0.01';
+            // Configurable relative barriers for the simultaneous Higher/Lower pair.
+            // HIGHER uses a positive offset; LOWER uses a negative offset, as requested.
+            const higherDecimals = Math.min(6, Math.max(0, (higherBarrierOffset.split('.')[1] || '').length));
+            const lowerDecimals = Math.min(6, Math.max(0, (lowerBarrierOffset.split('.')[1] || '').length));
+            const higherBarrier = `+${Math.abs(higherRelativeOffset).toFixed(higherDecimals)}`;
+            const lowerBarrier = `-${Math.abs(lowerRelativeOffset).toFixed(lowerDecimals)}`;
             proposalRequests = [
                 { contractType: 'HIGHER', label: 'HIGHER', duration: higherTicks, barrier: higherBarrier },
                 { contractType: 'LOWER', label: 'LOWER', duration: lowerTicks, barrier: lowerBarrier },
@@ -595,6 +603,14 @@ const Myg = observer(() => {
                         <input type='number' min='1' max='10' step='1' value={maxMartingaleSteps} onChange={event => setMaxMartingaleSteps(event.target.value)} disabled={running} />
                     </label>
                     </>}
+                </>}
+                {tradeMode === 'higher-lower' && <>
+                    <label>HIGHER barrier offset (positive, default 0.6)
+                        <input type='number' min='0.000001' step='0.000001' value={higherBarrierOffset} onChange={event => setHigherBarrierOffset(event.target.value)} disabled={running} />
+                    </label>
+                    <label>LOWER barrier offset (negative, default -0.6)
+                        <input type='number' min='0.000001' step='0.000001' value={lowerBarrierOffset} onChange={event => setLowerBarrierOffset(event.target.value)} disabled={running} />
+                    </label>
                 </>}
                 {tradeMode === 'alternating-hl' && <>
                     <label>Barrier offset (price units)
