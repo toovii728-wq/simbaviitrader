@@ -293,8 +293,8 @@ const Myg = observer(() => {
         const offset = Number(barrierOffset);
         const higherTicks = Number(higherDuration);
         const lowerTicks = Number(lowerDuration);
+        if (tradeMode === 'alternating-hl' && (!Number.isFinite(offset) || offset <= 0)) throw new Error('Barrier offset must be greater than zero.');
         if (tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') {
-            if (!Number.isFinite(offset) || offset <= 0) throw new Error('Barrier offset must be greater than zero.');
             if (!Number.isInteger(higherTicks) || higherTicks < 1) throw new Error('Higher duration must be at least 1 tick.');
             if (!Number.isInteger(lowerTicks) || lowerTicks < 1) throw new Error('Lower duration must be at least 1 tick.');
         }
@@ -354,13 +354,9 @@ const Myg = observer(() => {
             proposalRequests = [{ contractType: side, label: side, duration, barrier }];
             addLog(`ALTERNATING TRADE #${pairNumber} · ${market} · ${side} · barrier ${barrier} · ${duration} ticks · stake ${amount.toFixed(2)} ${client.currency}`);
         } else if (tradeMode === 'higher-lower') {
-            // Deriv expects a signed relative barrier for these short-duration contracts.
-            // HIGHER wins above its target, so place its target below entry (-offset).
-            // LOWER wins below its target, so place its target above entry (+offset).
-            const decimals = Math.min(6, Math.max(0, (barrierOffset.split('.')[1] || '').length || 2));
-            const safeOffset = Math.abs(offset).toFixed(decimals);
-            const higherBarrier = `-${safeOffset}`;
-            const lowerBarrier = `+${safeOffset}`;
+            // Fixed relative barriers requested for the simultaneous Higher/Lower pair.
+            const higherBarrier = '-0.01';
+            const lowerBarrier = '+0.01';
             proposalRequests = [
                 { contractType: 'HIGHER', label: 'HIGHER', duration: higherTicks, barrier: higherBarrier },
                 { contractType: 'LOWER', label: 'LOWER', duration: lowerTicks, barrier: lowerBarrier },
@@ -600,10 +596,12 @@ const Myg = observer(() => {
                     </label>
                     </>}
                 </>}
-                {(tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') && <>
+                {tradeMode === 'alternating-hl' && <>
                     <label>Barrier offset (price units)
                         <input type='number' min='0.0001' step='0.0001' value={barrierOffset} onChange={event => setBarrierOffset(event.target.value)} disabled={running} />
                     </label>
+                </>}
+                {(tradeMode === 'higher-lower' || tradeMode === 'alternating-hl') && <>
                     <label>Higher duration (ticks)
                         <input type='number' min='1' step='1' value={higherDuration} onChange={event => setHigherDuration(event.target.value)} disabled={running} />
                     </label>
