@@ -68,7 +68,9 @@ def health():
 
 
 @app.get("/mt5/status")
-def mt5_status():
+def mt5_status(x_agent_key: str | None = Header(default=None)):
+    # Account metadata must never be exposed by an unauthenticated status route.
+    require_agent_key(x_agent_key)
     ensure_mt5_connection()
     account = mt5.account_info()
     if account is None:
@@ -78,8 +80,7 @@ def mt5_status():
     return {
         "connected": True,
         "message": "Connected to MT5. Read-only account and symbol data loaded.",
-        "account": {"login": account.login, "server": account.server, "currency": account.currency,
-                    "balance": round(account.balance, 2), "equity": round(account.equity, 2)},
+        "account": {"server": account.server, "currency": account.currency},
         "symbols": visible,
         "trade_allowed": bool(account.trade_allowed),
         "mode": "read-only",
