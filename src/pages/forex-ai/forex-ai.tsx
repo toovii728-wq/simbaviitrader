@@ -29,6 +29,7 @@ const ForexAI = () => {
     const [bridge, setBridge] = useState<BridgeStatus>({ connected: false, error: 'Checking secure MT5 connection…' });
     const [signals, setSignals] = useState<SignalResult[]>([]);
     const [busy, setBusy] = useState(false);
+    const busyRef = React.useRef(false);
     const [lastScan, setLastScan] = useState<string | null>(null);
 
     const checkBridge = useCallback(async () => {
@@ -57,26 +58,39 @@ const ForexAI = () => {
         return () => { active = false; window.clearInterval(interval); };
     }, []);
 
-    const scanMarkets = async () => {
+    const scanMarkets = useCallback(async () => {
+        if (busyRef.current || !bridge.connected) return;
+        busyRef.current = true;
         setBusy(true);
-        const results: SignalResult[] = [];
-        for (const market of configuredMarkets) {
-            try {
-                const response = await fetch(`/api/forex-ai/analyse/${market}`, {
-                    headers: { Accept: 'application/json' },
-                    cache: 'no-store',
-                });
-                const data = await response.json();
-                results.push(response.ok ? data : { symbol: market, signal: 'WAIT', error: data.error ?? 'Analysis unavailable.' });
-            } catch {
-                results.push({ symbol: market, signal: 'WAIT', error: 'Could not retrieve market data.' });
+        try {
+            const results: SignalResult[] = [];
+            for (const market of configuredMarkets) {
+                try {
+                    const response = await fetch(`/api/forex-ai/analyse/${market}`, {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                    });
+                    const data = await response.json();
+                    results.push(response.ok ? data : { symbol: market, signal: 'WAIT', error: data.error ?? 'Analysis unavailable.' });
+                } catch {
+                    results.push({ symbol: market, signal: 'WAIT', error: 'Could not retrieve market data.' });
+                }
             }
+            setSignals(results);
+            setLastScan(new Date().toLocaleString());
+        } finally {
+            busyRef.current = false;
+            setBusy(false);
+            await checkBridge();
         }
-        setSignals(results);
-        setLastScan(new Date().toLocaleString());
-        setBusy(false);
-        await checkBridge();
-    };
+    }, [bridge.connected, checkBridge]);
+
+    useEffect(() => {
+        if (!bridge.connected) return;
+        scanMarkets();
+        const interval = window.setInterval(scanMarkets, 60000);
+        return () => window.clearInterval(interval);
+    }, [bridge.connected, scanMarkets]);
 
     const signalClass = (signal?: string) => signal === 'BUY' ? 'forex-ai__signal--buy' : signal === 'SELL' ? 'forex-ai__signal--sell' : 'forex-ai__signal--wait';
 
