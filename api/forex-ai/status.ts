@@ -18,7 +18,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     try {
         const upstream = await fetch(`${config.base}/mt5/status`, {
             headers: { 'X-Agent-Key': config.key, Accept: 'application/json' },
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(7000),
             cache: 'no-store',
         });
         if (!upstream.ok) return res.status(upstream.status === 401 ? 503 : 502).json({ connected: false, error: 'MT5 bridge is unavailable or its authentication is not configured.' });
