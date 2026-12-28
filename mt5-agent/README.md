@@ -1,53 +1,42 @@
 # MyG Forex AI — Deriv MT5 Bridge (Demo Analysis Phase)
 
-This Windows-only service connects to a Deriv MT5 demo terminal. It reads account metadata, Market Watch symbols, and completed M15/H1 candles for read-only signal analysis.
+This is a read-only Demo analysis system. The Windows MT5 host reads completed M15/H1 candles and returns BUY, SELL, or WAIT signals. No endpoint places, modifies, or closes trades.
 
 ## Signal rules
-
 - H1 EMA 20/50 confirms the higher-timeframe trend.
-- M15 EMA 20/50, RSI 14, and ATR 14 are used for entry filtering and volatility-based levels.
+- M15 EMA 20/50, RSI 14, and ATR 14 are used for entry filtering and reference stop-loss / take-profit levels.
 - Only completed candles are analysed; the currently forming candle is excluded.
-- The engine returns BUY, SELL, or WAIT with an entry reference, ATR-based stop loss, and 2R take-profit reference.
-- This is a deterministic technical-rules engine, not a trained or self-learning AI model.
-- No endpoint places, modifies, or closes trades. The 1% risk field is a target setting only; lot-size calculation and execution controls are not implemented yet.
+- The engine is deterministic technical analysis, not a trained or self-learning AI model.
+- 1% is a requested risk target only. Lot sizing and order execution are not implemented.
 
-## Safety
+## Secure architecture
+- Browser calls only the same-origin Vercel routes: `/api/forex-ai/status` and `/api/forex-ai/analyse/{symbol}`.
+- Vercel server-side functions forward requests to the HTTPS MT5 bridge and attach `X-Agent-Key`.
+- The browser never receives `MT5_AGENT_API_KEY`, MT5 login, or MT5 password.
+- The status endpoint requires the agent key and returns only the server, currency, and visible symbols; it does not return account login, balance, or equity.
+- The proxy allows only EURUSD, GBPUSD, USDJPY, and XAUUSD base markets. It resolves a broker suffix only when there is exactly one matching Market Watch symbol.
+- Set these Vercel environment variables as Sensitive/Encrypted for Preview and Production:
+  - `FOREX_MT5_BRIDGE_URL`: public HTTPS base URL of the authenticated bridge, without a trailing path.
+  - `MT5_AGENT_API_KEY`: same long random key configured on the Windows MT5 host.
+- Never use a `NEXT_PUBLIC_*` prefix for either secret.
 
-- Use the Deriv MT5 Demo account only during development and validation.
-- Keep MT5 credentials and MT5_AGENT_API_KEY on the Windows host only. Never put them in browser code, Git, or chat.
-- Set a long random MT5_AGENT_API_KEY before enabling the analysis endpoint.
-- Keep the service bound to localhost and expose it only through HTTPS plus an authenticated reverse proxy. CORS is not authentication.
-- Do not expose /mt5/status publicly without an authentication layer; it returns account metadata.
-- The analysis endpoint returns 503 if MT5_AGENT_API_KEY is missing and 401 if the supplied X-Agent-Key is invalid.
+## Windows MT5 host
+1. Use a Windows machine with Deriv MT5 Desktop installed and signed in to the Deriv-Demo account.
+2. Install 64-bit Python and the packages in `requirements.txt`.
+3. Set host-only environment variables: `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`, `MT5_AGENT_API_KEY`, and optional `MT5_TERMINAL_PATH`.
+4. Start Uvicorn bound to localhost, port 8787.
+5. Put an HTTPS reverse proxy in front of the service. Allow only the Vercel server-side proxy to reach it; do not expose the MT5 agent directly to browsers or the public internet.
+6. Configure the two encrypted Vercel environment variables above and redeploy Preview.
 
-## Windows host setup
+## Bridge endpoints
+- `GET /health` — basic service health.
+- `GET /mt5/status` — protected connection and visible-symbol status.
+- `GET /mt5/analyse/{symbol}` — protected read-only M15/H1 analysis.
 
-1. Install Deriv MT5 Desktop and sign in to the Deriv-Demo account.
-2. Install 64-bit Python supported by the MetaTrader5 package.
-3. Create a virtual environment and install requirements.txt.
-4. Set these environment variables on the Windows host only:
-   - MT5_LOGIN
-   - MT5_PASSWORD
-   - MT5_SERVER (exact server label shown by Deriv)
-   - MT5_AGENT_API_KEY (long random secret)
-   - MT5_TERMINAL_PATH (optional full path to terminal64.exe)
-   - DASHBOARD_ORIGINS (exact MyG production origin)
-5. Start Uvicorn on localhost:8787.
-6. Configure an HTTPS reverse proxy with authentication before allowing dashboard access.
-7. Do not place MT5_AGENT_API_KEY in NEXT_PUBLIC_* variables; browser-visible secrets are not safe.
-
-## Endpoints
-
-- GET /health — service health.
-- GET /mt5/status — account and visible-symbol metadata; protect it behind authentication.
-- GET /mt5/analyse/{symbol} — protected read-only M15/H1 signal analysis. Requires X-Agent-Key and exact broker symbol spelling, including any suffix.
-
-## Validation still required
-
-- Run Python unit tests and static checks.
-- Verify actual broker symbol names, candle history, and indicator output on the user's demo terminal.
-- Add secure dashboard-to-bridge authentication without exposing the API key in the browser.
-- Implement lot sizing from broker contract details and the actual stop distance.
-- Add backtesting, forward demo testing, trade journal, daily loss limits, and a reviewed execution gate before any order-placement code is considered.
-
-No live trading is enabled.
+## Validation and safety gates
+- Confirm the actual Deriv Demo terminal is connected and the exact broker symbol names are visible.
+- Run unit tests and compare signals against MT5 charts.
+- Backtest and forward-test on Demo before considering any execution feature.
+- Implement broker-aware lot sizing from tick value, contract size, stop distance, and account currency.
+- Add trade journal, daily loss limits, slippage checks, and a manual approval gate before order placement is ever enabled.
+- Never switch to Live automatically. No live trading is enabled by this build.
