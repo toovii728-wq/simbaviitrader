@@ -13,3 +13,15 @@
 .forex-ai__signal-empty{display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;min-height:110px;padding:20px;border:1px dashed var(--border-normal,#454957);border-radius:12px;text-align:center;background:rgba(120,130,150,.06)}
 .forex-ai__signal-empty strong{font-size:13px;letter-spacing:1px;color:#d8b45a}
 .forex-ai__signal-empty span{max-width:520px;color:var(--text-less-prominent,#a7adbb);font-size:12px;line-height:1.55}
+
+.forex-ai__results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.forex-ai__result{min-width:0;padding:13px;border:1px solid var(--border-normal,#454957);border-radius:11px;background:rgba(120,130,150,.04)}
+.forex-ai__result-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.forex-ai__result-top>strong{font-size:14px}
+.forex-ai__signal{border-radius:20px;padding:5px 10px;font-size:11px;font-weight:800;letter-spacing:.5px}
+.forex-ai__signal--buy{background:rgba(37,183,122,.15);color:#36c98b}
+.forex-ai__signal--sell{background:rgba(216,91,103,.15);color:#ee7884}
+.forex-ai__signal--wait{background:rgba(190,160,90,.15);color:#d8b45a}
+.forex-ai__result-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px;font-size:11px;color:var(--text-less-prominent,#a7adbb)}
+.forex-ai__result-levels b{color:var(--text-general,#f7f7f7);overflow-wrap:anywhere}
+@media(max-width:768px){.forex-ai__results{grid-template-columns:1fr}.forex-ai__result-levels{grid-template-columns:repeat(2,minmax(0,1fr))}}
