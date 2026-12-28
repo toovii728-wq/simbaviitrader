@@ -7,3 +7,9 @@
 .forex-ai__account{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 0}.forex-ai__account div{min-width:0}.forex-ai__account dd{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}.forex-ai__symbols,.forex-ai__chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.forex-ai__symbols span,.forex-ai__chips span{border:1px solid var(--border-normal,#454957);border-radius:20px;padding:6px 9px;font-size:11px}.forex-ai__chips span{color:#e5c36f}
 .forex-ai__roadmap-row{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--border-normal,#343946)}.forex-ai__roadmap-row div{display:flex;flex-direction:column;gap:4px}.forex-ai__roadmap-row strong{font-size:13px}.forex-ai__check{display:grid;place-items:center;width:22px;height:22px;flex:0 0 22px;border-radius:50%;color:#b9bdc8;background:#343946}.forex-ai__check--done{color:#062c1d;background:#38c58b}
 @media(max-width:768px){.forex-ai{padding:14px}.forex-ai__heading{align-items:flex-start;flex-direction:column}.forex-ai__metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.forex-ai__grid{grid-template-columns:1fr;gap:12px}}
+
+.forex-ai__locked{padding:11px 12px;border:1px dashed var(--border-normal,#565d6b);border-radius:9px;color:var(--text-less-prominent,#a7adbb);font-size:12px}
+.forex-ai__signal-panel{margin-bottom:16px}
+.forex-ai__signal-empty{display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;min-height:110px;padding:20px;border:1px dashed var(--border-normal,#454957);border-radius:12px;text-align:center;background:rgba(120,130,150,.06)}
+.forex-ai__signal-empty strong{font-size:13px;letter-spacing:1px;color:#d8b45a}
+.forex-ai__signal-empty span{max-width:520px;color:var(--text-less-prominent,#a7adbb);font-size:12px;line-height:1.55}
