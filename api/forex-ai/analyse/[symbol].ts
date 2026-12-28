@@ -22,7 +22,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     try {
         const headers = { 'X-Agent-Key': config.key, Accept: 'application/json' };
         const statusResponse = await fetch(`${config.base}/mt5/status`, {
-            headers, signal: AbortSignal.timeout(10000), cache: 'no-store',
+            headers, signal: AbortSignal.timeout(2500), cache: 'no-store',
         });
         if (!statusResponse.ok) return res.status(503).json({ error: 'MT5 bridge is not connected.' });
         const status: any = await statusResponse.json();
@@ -36,7 +36,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
         const symbol = candidates[0];
         const response = await fetch(`${config.base}/mt5/analyse/${encodeURIComponent(symbol)}`, {
-            headers, signal: AbortSignal.timeout(15000), cache: 'no-store',
+            headers, signal: AbortSignal.timeout(6500), cache: 'no-store',
         });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok) return res.status(response.status === 401 ? 503 : 502).json({ error: result.detail ?? 'Market analysis failed.' });
