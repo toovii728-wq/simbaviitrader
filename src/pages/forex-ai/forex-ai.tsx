@@ -1,9 +1,85 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import './forex-ai.scss';
 
 const configuredMarkets = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD'];
 
+type BridgeStatus = {
+    connected: boolean;
+    mode?: string;
+    server?: string | null;
+    currency?: string | null;
+    symbols?: string[];
+    error?: string;
+};
+
+type SignalResult = {
+    symbol: string;
+    signal: 'BUY' | 'SELL' | 'WAIT';
+    entry?: number;
+    stop_loss?: number | null;
+    take_profit?: number | null;
+    rsi_14?: number;
+    h1_trend?: string;
+    reason?: string;
+    error?: string;
+    execution_enabled?: boolean;
+};
+
 const ForexAI = () => {
+    const [bridge, setBridge] = useState<BridgeStatus>({ connected: false, error: 'Checking secure MT5 connection…' });
+    const [signals, setSignals] = useState<SignalResult[]>([]);
+    const [busy, setBusy] = useState(false);
+    const [lastScan, setLastScan] = useState<string | null>(null);
+
+    const checkBridge = useCallback(async () => {
+        try {
+            const response = await fetch('/api/forex-ai/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            const data = await response.json();
+            setBridge(data);
+        } catch {
+            setBridge({ connected: false, error: 'Cannot reach the Forex AI server endpoint.' });
+        }
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        const refresh = async () => {
+            try {
+                const response = await fetch('/api/forex-ai/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+                const data = await response.json();
+                if (active) setBridge(data);
+            } catch {
+                if (active) setBridge({ connected: false, error: 'Cannot reach the Forex AI server endpoint.' });
+            }
+        };
+        refresh();
+        const interval = window.setInterval(refresh, 30000);
+        return () => { active = false; window.clearInterval(interval); };
+    }, []);
+
+    const scanMarkets = async () => {
+        setBusy(true);
+        const results: SignalResult[] = [];
+        for (const market of configuredMarkets) {
+            try {
+                const response = await fetch(`/api/forex-ai/analyse/${market}`, {
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store',
+                });
+                const data = await response.json();
+                results.push(response.ok ? data : { symbol: market, signal: 'WAIT', error: data.error ?? 'Analysis unavailable.' });
+            } catch {
+                results.push({ symbol: market, signal: 'WAIT', error: 'Could not retrieve market data.' });
+            }
+        }
+        setSignals(results);
+        setLastScan(new Date().toLocaleString());
+        setBusy(false);
+        await checkBridge();
+    };
+
+    const signalClass = (signal?: string) => signal === 'BUY' ? 'forex-ai__signal--buy' : signal === 'SELL' ? 'forex-ai__signal--sell' : 'forex-ai__signal--wait';
+
     return (
         <section className='forex-ai'>
             <div className='forex-ai__heading'>
@@ -12,65 +88,103 @@ const ForexAI = () => {
                     <h1>Forex AI</h1>
                     <p>Deriv MT5 Demo market analysis workspace.</p>
                 </div>
-                <span className='forex-ai__status forex-ai__status--offline'><i />Secure bridge not connected</span>
+                <span className={`forex-ai__status ${bridge.connected ? 'forex-ai__status--connected' : 'forex-ai__status--offline'}`}>
+                    <i />{bridge.connected ? 'MT5 Demo connected' : 'MT5 bridge offline'}
+                </span>
             </div>
 
             <div className='forex-ai__notice'>
-                <strong>Demo mode only — no orders are sent</strong>
-                <span>The signal engine is read-only. BUY, SELL and WAIT analysis will appear here after the secure MT5 connection is configured and tested.</span>
+                <strong>DEMO ANALYSIS ONLY — AUTOMATIC TRADING IS DISABLED</strong>
+                <span>The scanner reads completed M15 candles and confirms direction with H1. It cannot open, modify or close orders.</span>
             </div>
 
             <div className='forex-ai__metrics'>
-                <article><span>Broker</span><strong>Deriv MT5</strong><small>Deriv-Demo selected</small></article>
-                <article><span>Demo balance target</span><strong>USD 1,000</strong><small>Initial test balance</small></article>
-                <article><span>Risk target</span><strong>1.00%</strong><small>About USD 10 at the stop-loss</small></article>
-                <article><span>Analysis timeframes</span><strong>M15 + H1</strong><small>M15 entry, H1 trend filter</small></article>
+                <article><span>Broker</span><strong>Deriv MT5</strong><small>{bridge.server || 'Deriv-Demo target'}</small></article>
+                <article><span>Demo balance target</span><strong>USD 1,000</strong><small>Initial test configuration</small></article>
+                <article><span>Risk target</span><strong>1.00%</strong><small>Risk sizing is not yet applied to orders</small></article>
+                <article><span>Analysis timeframes</span><strong>M15 + H1</strong><small>M15 entry, H1 trend confirmation</small></article>
             </div>
 
             <div className='forex-ai__grid'>
                 <article className='forex-ai__panel'>
                     <div className='forex-ai__panel-head'>
                         <div><span className='forex-ai__eyebrow'>CONNECTION</span><h2>Deriv MT5 bridge</h2></div>
-                        <span className='forex-ai__dot forex-ai__dot--offline' />
+                        <span className={`forex-ai__dot ${bridge.connected ? 'forex-ai__dot--connected' : 'forex-ai__dot--offline'}`} />
                     </div>
-                    <p className='forex-ai__muted'>Waiting for a secure server-side connection. The website will not connect directly to the MT5 agent or expose its private API key in your phone browser.</p>
-                    <div className='forex-ai__locked'>Connection check is locked until the authenticated server endpoint is installed.</div>
-                    <p className='forex-ai__hint'>Keep your MT5 password and bridge API key on the Windows MT5 computer only. Do not send either one in this chat or enter them on this page.</p>
+                    <p className='forex-ai__muted'>{bridge.connected ? 'Secure server-side connection is responding.' : bridge.error || 'Waiting for secure bridge configuration.'}</p>
+                    {bridge.connected && (
+                        <div className='forex-ai__account'>
+                            <div><dt>MT5 server</dt><dd>{bridge.server || 'Connected'}</dd></div>
+                            <div><dt>Account currency</dt><dd>{bridge.currency || '—'}</dd></div>
+                            <div><dt>Bridge mode</dt><dd>Read-only</dd></div>
+                            <div><dt>Markets visible</dt><dd>{bridge.symbols?.length ?? 0}</dd></div>
+                        </div>
+                    )}
+                    <p className='forex-ai__hint'>The browser never receives the private MT5 bridge key or MT5 password. Keep both only on the secured Windows MT5 host.</p>
                 </article>
 
                 <article className='forex-ai__panel'>
                     <span className='forex-ai__eyebrow'>MARKET WATCH</span>
-                    <h2>Markets selected for analysis</h2>
+                    <h2>Markets in the scanner</h2>
                     <div className='forex-ai__symbols'>
                         {configuredMarkets.map(symbol => <span key={symbol}>{symbol}</span>)}
                     </div>
-                    <p className='forex-ai__hint'>These are the four instruments confirmed in your MT5 Market Watch. The bridge must verify their exact broker symbol names before analysis starts.</p>
+                    <p className='forex-ai__hint'>The server checks the exact visible broker symbol before analysing it, including any suffix. Ambiguous symbol matches are rejected safely.</p>
+                    <button className='forex-ai__button' type='button' onClick={scanMarkets} disabled={!bridge.connected || busy}>
+                        {busy ? 'Scanning markets…' : 'Scan all 4 markets'}
+                    </button>
                 </article>
             </div>
 
             <article className='forex-ai__panel forex-ai__signal-panel'>
                 <div className='forex-ai__panel-head'>
-                    <div><span className='forex-ai__eyebrow'>LIVE ANALYSIS</span><h2>Signal board</h2></div>
-                    <span className='forex-ai__muted'>Not connected</span>
+                    <div><span className='forex-ai__eyebrow'>M15 ENTRY / H1 TREND</span><h2>Market signal board</h2></div>
+                    <span className='forex-ai__muted'>{lastScan ? `Last scan: ${lastScan}` : 'Not scanned yet'}</span>
                 </div>
-                <div className='forex-ai__signal-empty'>
-                    <strong>WAITING FOR MT5 DATA</strong>
-                    <span>No live BUY or SELL signal will be displayed until completed M15 and H1 candles are received from your Deriv Demo terminal.</span>
-                </div>
-                <p className='forex-ai__hint'>The current strategy uses H1 EMA 20/50 for trend confirmation and M15 EMA 20/50, RSI 14 and ATR 14 for entry filtering and reference stop-loss / take-profit levels. It is a rules-based technical engine, not a self-learning AI model.</p>
+                {signals.length === 0 ? (
+                    <div className='forex-ai__signal-empty'>
+                        <strong>{bridge.connected ? 'READY TO SCAN' : 'WAITING FOR MT5 DATA'}</strong>
+                        <span>{bridge.connected ? 'Press Scan all 4 markets to calculate the current Demo signals.' : 'Signals will appear after the secure MT5 bridge and Demo terminal are connected.'}</span>
+                    </div>
+                ) : (
+                    <div className='forex-ai__results'>
+                        {signals.map(item => (
+                            <div className='forex-ai__result' key={item.symbol}>
+                                <div className='forex-ai__result-top'>
+                                    <strong>{item.symbol}</strong>
+                                    <span className={`forex-ai__signal ${signalClass(item.signal)}`}>{item.error ? 'WAIT' : item.signal}</span>
+                                </div>
+                                {item.error ? <p className='forex-ai__hint'>{item.error}</p> : (
+                                    <>
+                                        <div className='forex-ai__result-levels'>
+                                            <span>H1 trend: <b>{item.h1_trend ?? '—'}</b></span>
+                                            <span>RSI 14: <b>{item.rsi_14 ?? '—'}</b></span>
+                                            <span>Entry ref: <b>{item.entry ?? '—'}</b></span>
+                                            <span>Stop loss: <b>{item.stop_loss ?? '—'}</b></span>
+                                            <span>Take profit: <b>{item.take_profit ?? '—'}</b></span>
+                                        </div>
+                                        <p className='forex-ai__hint'>{item.reason}</p>
+                                    </>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
+                <p className='forex-ai__hint'>Rules-based technical analysis: H1 EMA 20/50 trend filter; M15 EMA 20/50, RSI 14 and ATR 14. Only completed candles are used. This is not a trained or self-learning AI model.</p>
             </article>
 
             <article className='forex-ai__panel forex-ai__roadmap'>
                 <div className='forex-ai__panel-head'>
-                    <div><span className='forex-ai__eyebrow'>BUILD STATUS</span><h2>Demo rollout</h2></div>
-                    <span className='forex-ai__muted'>Analysis only</span>
+                    <div><span className='forex-ai__eyebrow'>SAFETY</span><h2>Trading controls</h2></div>
+                    <span className='forex-ai__muted'>Demo / read-only</span>
                 </div>
                 {[
-                    ['Forex AI tab', 'Added to MyG navigation', true],
-                    ['M15/H1 signal engine', 'Added to the MT5 bridge branch; broker testing pending', true],
-                    ['Secure dashboard connection', 'Server-side authentication and proxy still required', false],
-                    ['Live demo signal validation', 'Check exact symbols and compare signals with MT5 charts', false],
-                    ['Order execution', 'Disabled; no trades can be opened or closed by this build', false],
+                    ['Separate Forex AI tab', 'Added without replacing existing MyG or Deriv tabs', true],
+                    ['M15/H1 signal engine', 'BUY / SELL / WAIT technical rules added', true],
+                    ['Server-side bridge proxy', 'Private key stays on server; HTTPS bridge required', true],
+                    ['MT5 status protection', 'Status and analysis endpoints require the private agent key', true],
+                    ['Broker Demo validation', 'Requires the Windows MT5 terminal and live candle checks', false],
+                    ['1% lot sizing and order execution', 'Not implemented; all order execution remains disabled', false],
                 ].map(([title, detail, done]: any) => (
                     <div className='forex-ai__roadmap-row' key={title}>
                         <span className={done ? 'forex-ai__check forex-ai__check--done' : 'forex-ai__check'}>{done ? '✓' : '•'}</span>
