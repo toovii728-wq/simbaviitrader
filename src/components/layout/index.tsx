@@ -16,6 +16,7 @@ const Layout = observer(() => {
     const { isDesktop } = useDevice();
     const store = useStore();
     const is_quick_strategy_active = store?.quick_strategy?.is_open;
+    const isLoggedIn = Boolean(store?.client?.is_logged_in);
     const isCallbackPage = window.location.pathname === '/callback';
 
     const checkClientAccount = JSON.parse(localStorage.getItem('clientAccounts') ?? '{}');
@@ -147,13 +148,14 @@ const Layout = observer(() => {
             className={clsx('layout', {
                 responsive: isDesktop,
                 'quick-strategy-active': is_quick_strategy_active && !isDesktop,
+                'fresh-landing-shell': !isLoggedIn,
             })}
         >
-            {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
+            {!isCallbackPage && isLoggedIn && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
             <Body>
                 <Outlet />
             </Body>
-            {!isCallbackPage && isDesktop && <Footer />}
+            {!isCallbackPage && isLoggedIn && isDesktop && <Footer />}
         </div>
     );
 });

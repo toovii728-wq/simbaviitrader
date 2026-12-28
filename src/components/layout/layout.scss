@@ -18,3 +18,17 @@
         }
     }
 }
+
+/* The SIMBAVII landing page is the first screen before Deriv authentication. */
+.layout.fresh-landing-shell {
+    min-height: 100vh;
+    height: 100vh;
+    background: #0a090d;
+}
+.layout.fresh-landing-shell > .main-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: auto;
+    background: #0a090d;
+}

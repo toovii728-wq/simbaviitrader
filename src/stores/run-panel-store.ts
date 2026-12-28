@@ -292,6 +292,10 @@ export default class RunPanelStore {
         journal.clear();
         summary_card.clear();
         transactions.clear();
+        // Clear SIMBAVII's separate Transactions view only after the user confirms Reset.
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('simbavii:clear-workspace-transactions'));
+        }
         this.setContractStage(contract_stages.NOT_RUNNING);
     };
 

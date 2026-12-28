@@ -5,6 +5,8 @@ import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import { notification_message } from '@/components/bot-notification/bot-notification-utils';
 import { useStore } from '@/hooks/useStore';
+import { load } from '@/external/bot-skeleton';
+import { save_types } from '@/external/bot-skeleton/constants/save-type';
 import { localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import { TBlocklyEvents } from 'Types';
@@ -35,6 +37,45 @@ const BotBuilder = observer(() => {
         onMount();
         return () => onUnmount();
     }, [onMount, onUnmount]);
+
+    React.useEffect(() => {
+        const handleAiBotLoad = async (event: Event) => {
+            const detail = (event as CustomEvent<{ xml?: string; fileName?: string }>).detail;
+            if (!detail?.xml) return;
+
+            const importIntoNativeWorkspace = async (attempt = 0): Promise<void> => {
+                const workspace = window.Blockly?.derivWorkspace;
+                if (!workspace || !window.Blockly?.Blocks) {
+                    if (attempt < 25) {
+                        window.setTimeout(() => void importIntoNativeWorkspace(attempt + 1), 200);
+                    } else {
+                        botNotification('Deriv Bot Builder is still loading. Please try Load to Bot Builder again.');
+                    }
+                    return;
+                }
+
+                const result = await load({
+                    block_string: detail.xml,
+                    file_name: detail.fileName || 'SIMBAVII AI Strategy',
+                    strategy_id: null,
+                    from: save_types.UNSAVED,
+                    workspace,
+                    drop_event: {},
+                    showIncompatibleStrategyDialog: false,
+                    show_snackbar: true,
+                });
+
+                if (result?.error) {
+                    botNotification('The AI strategy could not be imported. Please check the XML in Deriv Bot Builder.');
+                }
+            };
+
+            await importIntoNativeWorkspace();
+        };
+
+        window.addEventListener('simbavii:load-ai-bot', handleAiBotLoad as EventListener);
+        return () => window.removeEventListener('simbavii:load-ai-bot', handleAiBotLoad as EventListener);
+    }, []);
 
     React.useEffect(() => {
         const workspace = window.Blockly?.derivWorkspace;
